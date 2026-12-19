@@ -1,11 +1,64 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="dark">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CodeArts2API</title>
-<body style="font: 16px system-ui, sans-serif; padding: 2rem; background: #f6f8fa; color: #20262e">
-<h1>代理未能启动</h1>
-<p id="problem"></p>
-<p>检查内部存储的 CodeArts 文件夹，或修正占用的代理端口，然后停止并重新打开应用。</p>
+<link rel="stylesheet" href="/vendor/core/tokens.css">
+<link rel="stylesheet" href="/vendor/core/base.css">
+<link rel="stylesheet" href="/app.css">
+<style>
+  body {
+    min-height: 100dvh;
+    display: grid;
+    place-items: center;
+    padding: 24px 16px;
+    background: var(--mx-bg);
+  }
+  .startup {
+    width: min(460px, 100%);
+    border: 1px solid var(--mx-border);
+    border-radius: 16px;
+    background: var(--mx-s2);
+    overflow: hidden;
+  }
+  .startup-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 20px 22px 0;
+  }
+  .startup-title { font-size: 15px; font-weight: 700; }
+  .startup-sub { margin-top: 2px; font-size: 11.5px; color: var(--mx-t3); }
+  .startup-body { padding: 16px 22px 22px; font-size: 12.5px; line-height: 1.75; color: var(--mx-t2); }
+  .startup-problem {
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: var(--bad-soft);
+    color: var(--bad);
+    font-family: var(--mx-mono);
+    font-size: 11.5px;
+    word-break: break-word;
+  }
+  .startup-body p { margin: 0; }
+</style>
+<body>
+<div class="startup">
+  <div class="startup-head">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>
+      </svg>
+    </div>
+    <div>
+      <div class="startup-title">代理未能启动</div>
+      <div class="startup-sub">CodeArts2API</div>
+    </div>
+  </div>
+  <div class="startup-body">
+    <p class="startup-problem" id="problem"></p>
+    <p>检查内部存储的 CodeArts 文件夹，或修正占用的代理端口，然后停止并重新打开应用。</p>
+  </div>
+</div>
 </body>
 </html>

@@ -1,8 +1,48 @@
-body { min-height: 100vh; display: grid; place-items: center; background: var(--mx-bg); }
-.login { width: min(380px, calc(100% - 40px)); }
-.login .mx-card-body { padding: 28px; }
-h1 { font-size: 20px; margin: 0 0 8px; }
-p { color: var(--mx-t2); font-size: 13px; line-height: 1.7; }
-.mx-input { width: 100%; margin: 12px 0; box-sizing: border-box; }
-.mx-btn { width: 100%; margin-top: 12px; }
-#error { color: var(--mx-red); min-height: 20px; }
+/* 管理登录页：与控制台共用 tokens / base / app.css 的组件外观。 */
+
+:root { color-scheme: light; }
+[data-theme="dark"] { color-scheme: dark; }
+
+body {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px 16px;
+  background: var(--mx-bg);
+}
+
+.login {
+  width: min(392px, 100%);
+  border: 1px solid var(--mx-border);
+  border-radius: 16px;
+  background: var(--mx-s2);
+  overflow: hidden;
+}
+
+.login-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 22px 24px 0;
+}
+.login-head .brand-mark { width: 34px; height: 34px; border-radius: 10px; }
+.login-title { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+.login-sub { margin-top: 2px; font-size: 11.5px; color: var(--mx-t3); }
+
+.login-body { padding: 18px 24px 24px; }
+.login-desc { margin: 0 0 16px; font-size: 12.5px; line-height: 1.7; color: var(--mx-t2); }
+.login-body .mx-input-wrap { width: 100%; }
+.login-body .mx-input-wrap:focus-within { background: var(--mx-s3); }
+.login-body .mx-btn { width: 100%; margin-top: 10px; height: 38px; }
+.login-error {
+  min-height: 18px;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--mx-red);
+}
+.login-foot {
+  padding: 12px 24px;
+  border-top: 1px solid var(--mx-divider);
+  font-size: 11.5px;
+  color: var(--mx-t3);
+}

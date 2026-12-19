@@ -13,19 +13,14 @@
 <link rel="stylesheet" href="/vendor/core/animations.css">
 <link rel="stylesheet" href="/vendor/components/layout.css">
 <link rel="stylesheet" href="/vendor/components/navigation.css">
-<link rel="stylesheet" href="/vendor/components/card.css">
 <link rel="stylesheet" href="/vendor/components/button.css">
 <link rel="stylesheet" href="/vendor/components/switch.css">
 <link rel="stylesheet" href="/vendor/components/badge.css">
 <link rel="stylesheet" href="/vendor/components/input.css">
 <link rel="stylesheet" href="/vendor/components/table.css">
-<link rel="stylesheet" href="/vendor/components/stat.css">
 <link rel="stylesheet" href="/vendor/components/modal.css">
 <link rel="stylesheet" href="/vendor/components/toast.css">
-<link rel="stylesheet" href="/vendor/components/empty.css">
-<link rel="stylesheet" href="/vendor/components/tag.css">
-<link rel="stylesheet" href="/vendor/components/tooltip.css">
-<link rel="stylesheet" href="/app.css?v=1792919805">
+<link rel="stylesheet" href="/app.css?v=3.0.0">
 </head>
 <body>
 <div class="mx-app">
@@ -34,18 +29,22 @@
   <header class="mx-topbar">
     <div class="mx-topbar-left">
       <div class="mx-logo">
-        <div class="mx-logo-icon" aria-hidden="true">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>
           </svg>
         </div>
         <span class="mx-logo-text">CodeArts2API</span>
       </div>
+      <span class="mx-badge mx-badge-neutral" id="poolBadgeMobile">连接中</span>
     </div>
     <div class="mx-topbar-right">
-      <button class="mx-btn-icon" data-theme-toggle title="切换主题" aria-label="切换主题">
-        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <button class="icon-btn mx-theme-toggle" data-theme-toggle title="切换主题" aria-label="切换主题">
+        <svg class="mx-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+        <svg class="mx-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
         </svg>
       </button>
     </div>
@@ -53,441 +52,342 @@
 
   <!-- 侧边栏（桌面端） -->
   <aside class="mx-sidebar">
-    <div class="mx-sidebar-section">控制台</div>
-    <div class="mx-nav-item active" data-route="overview">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
-        <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
-      </svg>
-      <span class="mx-nav-label">概览</span>
+    <div class="brand">
+      <div class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <b>CodeArts2API</b>
+        <i>多上游 AI 网关</i>
+      </div>
     </div>
-    <div class="mx-nav-item" data-route="accounts">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
-        <path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
-      </svg>
-      <span class="mx-nav-label">账号</span>
-    </div>
-    <div class="mx-nav-item" data-route="models">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-        <path d="M3.27 6.96L12 12.01l8.73-5.05"/><path d="M12 22.08V12"/>
-      </svg>
-      <span class="mx-nav-label">模型</span>
-    </div>
-    <div class="mx-sidebar-section" style="margin-top:auto">接入</div>
-    <div class="mx-nav-item" data-route="quota">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="10"/><path d="M12 6v12M9 9h5a2 2 0 0 1 0 4H9"/>
-      </svg>
-      <span class="mx-nav-label">额度</span>
-    </div>
-    <div class="mx-nav-item" data-route="usage">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M3 3v18h18"/><path d="M7 15l4-6 4 3 4-7"/>
-      </svg>
-      <span class="mx-nav-label">用量</span>
-    </div>
-    <div class="mx-nav-item" data-route="checkin">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 2v4M16 2v4"/><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M3 10h18"/><path d="M9 16l2 2 4-4"/>
-      </svg>
-      <span class="mx-nav-label">签到</span>
-    </div>
-    <div class="mx-nav-item" data-route="connect">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
-        <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
-      </svg>
-      <span class="mx-nav-label">客户端接入</span>
+
+    <nav class="nav">
+      <div class="nav-group">
+        <div class="nav-label">网关</div>
+        <a class="mx-nav-item" href="#overview" data-route="overview">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+            <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+          </svg>
+          <span class="mx-nav-label">概览</span>
+        </a>
+        <a class="mx-nav-item" href="#accounts" data-route="accounts">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/>
+            <path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>
+          </svg>
+          <span class="mx-nav-label">账号</span>
+        </a>
+        <a class="mx-nav-item" href="#models" data-route="models">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <path d="M3.27 6.96L12 12.01l8.73-5.05"/><path d="M12 22.08V12"/>
+          </svg>
+          <span class="mx-nav-label">模型</span>
+        </a>
+        <a class="mx-nav-item" href="#usage" data-route="usage">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 3v18h18"/><path d="M7 15l4-6 4 3 4-7"/>
+          </svg>
+          <span class="mx-nav-label">用量</span>
+        </a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">华为云 CodeArts</div>
+        <a class="mx-nav-item" href="#huawei" data-route="huawei">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="10"/><path d="M12 6v12M9 9h5a2 2 0 0 1 0 4H9"/>
+          </svg>
+          <span class="mx-nav-label">额度与签到</span>
+        </a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-label">系统</div>
+        <a class="mx-nav-item" href="#connect" data-route="connect">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/>
+            <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>
+          </svg>
+          <span class="mx-nav-label">客户端接入</span>
+        </a>
+      </div>
+    </nav>
+
+    <div class="sidebar-foot">
+      <div class="up-label">提供商</div>
+      <div class="upstreams" id="providerRail"></div>
     </div>
   </aside>
 
   <!-- 桌面端顶栏 -->
   <div class="mx-desktop-shell">
     <header class="mx-desktop-topbar">
-      <div class="mx-breadcrumb">
-        <span>CodeArts2API</span>
-        <span class="mx-breadcrumb-sep">›</span>
-        <span id="crumb">概览</span>
+      <div class="topbar-left">
+        <button class="endpoint-chip" id="topEndpoint" data-copy="#topEndpointValue" title="复制 Base URL">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="4" width="20" height="16" rx="3"/><path d="M8 4v16"/>
+          </svg>
+          <span class="endpoint-chip-value" id="topEndpointValue">—</span>
+        </button>
       </div>
-      <div class="mx-desktop-topbar-right">
-        <span class="mx-badge" id="poolBadge">连接中…</span>
-        <button class="mx-btn mx-btn-secondary mx-btn-sm" id="refreshBtn" data-ripple>刷新模型</button>
+      <div class="topbar-right">
+        <span class="mx-badge mx-badge-neutral" id="poolBadge">连接中</span>
+        <button class="mx-btn mx-btn-secondary mx-btn-sm" id="refreshBtn" title="向所有账号的上游重新拉取模型目录">
+          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/>
+          </svg>
+          <span>同步模型</span>
+        </button>
+        <button class="icon-btn mx-theme-toggle" data-theme-toggle title="切换主题" aria-label="切换主题">
+          <svg class="mx-moon" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+          <svg class="mx-sun" viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+          </svg>
+        </button>
       </div>
     </header>
   </div>
 
   <!-- 主内容区：必须是 .mx-app 的直接子元素 -->
-  <main class="mx-desktop-main mx-body">
+  <main class="mx-desktop-main mx-body" id="main">
 
     <!-- 概览 -->
     <section class="route" id="route-overview">
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">概览</h1>
-        <p class="mx-page-sub">多账号池的实时状态与模型可用性</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">概览</h1>
+          <p class="page-sub">端点、上游与账号池的整体状态</p>
+        </div>
+        <div class="page-tools"><div class="chips" data-pfilter></div></div>
       </div>
-
-      <div class="mx-stat-grid" id="statGrid">
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-primary)">
-          <div class="mx-stat-label"><div class="mx-stat-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
-          </div>账号</div>
-          <div class="mx-stat-value" id="statAccounts">0</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-green)">
-          <div class="mx-stat-label"><div class="mx-stat-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
-          </div>可用模型</div>
-          <div class="mx-stat-value" id="statModels">0</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-blue)">
-          <div class="mx-stat-label"><div class="mx-stat-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
-          </div>启用账号</div>
-          <div class="mx-stat-value" id="statEnabled">0</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-amber)">
-          <div class="mx-stat-label"><div class="mx-stat-icon">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-          </div>监听地址</div>
-          <div class="mx-stat-value" id="statListen" style="font-size:15px">—</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-primary)">
-          <div class="mx-stat-label">并发 / 会话</div>
-          <div class="mx-stat-value" id="statConc" style="font-size:15px">—</div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">账号池与轮换</span>
-          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-            <span class="mx-badge" id="rotationStrategy">轮换策略</span>
-            <span class="mx-badge" id="accountsHint">—</span>
-          </div>
-        </div>
-        <div class="mx-card-body">
-          <p class="mx-helper" id="rotationHint" style="margin:0 0 10px">—</p>
-          <div class="pool-grid" id="poolCards"></div>
-        </div>
-      </div>
+      <div class="page-body" id="overviewBody"></div>
     </section>
 
-    <!-- 账号管理 -->
+    <!-- 账号 -->
     <section class="route" id="route-accounts" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">账号管理</h1>
-        <p class="mx-page-sub">增删账号、启用停用、密钥轮换。变更会立即写入accounts.json并重建账号池。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">账号</h1>
+          <p class="page-sub">按提供商分组管理；变更立即写入 accounts.json 并重建账号池</p>
+        </div>
+        <div class="page-tools"><div class="chips" data-pfilter></div></div>
       </div>
-
-      <div class="mx-card" style="margin-bottom:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">登录华为云账号</span>
-          <span class="mx-badge mx-badge-success">推荐</span>
-        </div>
-        <div class="mx-card-body">
-          <p class="helper-block">
-            点击下方按钮，浏览器会打开华为云授权页。用手机号或扫码登录一次即可，
-            <strong>无需填写 AK/SK</strong>；凭证有效期 24 小时，到期前自动续期。
-          </p>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px">
-            <button class="mx-btn mx-btn-primary" id="oauthLoginBtn" data-ripple>登录华为云</button>
-            <button class="mx-btn mx-btn-secondary" id="oauthLinkBtn" hidden data-ripple>打开授权页</button>
-            <span class="mx-helper" id="oauthHint"></span>
-          </div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-bottom:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">轮换策略</span>
-          <span class="mx-badge" id="rotationStrategyBadge">—</span>
-        </div>
-        <div class="mx-card-body">
-          <p class="helper-block">
-            新会话按下面策略选号；已建立的对话仍然钉在原账号上，保住 prompt cache。
-            冷却中的账号不会被剔除，只是排到队尾——上游抖动恢复后能立刻接回流量。
-          </p>
-          <div class="segment" id="rotationPicker" style="margin-top:12px">
-            <button class="mx-btn mx-btn-sm mx-btn-secondary" data-strategy="balanced">负载均衡</button>
-            <button class="mx-btn mx-btn-sm mx-btn-secondary" data-strategy="credit">余额优先</button>
-            <button class="mx-btn mx-btn-sm mx-btn-secondary" data-strategy="roundrobin">严格轮转</button>
-          </div>
-          <p class="mx-helper" id="rotationNote">—</p>
-        </div>
-      </div>
-
-      <div class="mx-card">
-        <div class="mx-card-head">
-          <span class="mx-card-title">已配置账号</span>
-          <button class="mx-btn mx-btn-primary mx-btn-sm" id="addAccountBtn" data-ripple>添加账号</button>
-        </div>
-        <div class="mx-card-body">
-          <div class="mx-table-wrap">
-            <table class="mx-table">
-              <thead><tr><th>账号</th><th>凭证</th><th>模型数</th><th>健康</th><th>启用</th><th>操作</th></tr></thead>
-              <tbody id="accountRows"></tbody>
-            </table>
-          </div>
-          <p class="mx-helper" id="accountsFileHint"></p>
-        </div>
-      </div>
+      <div class="page-body" id="accountsBody"></div>
     </section>
 
     <!-- 模型 -->
     <section class="route" id="route-models" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">模型</h1>
-        <p class="mx-page-sub">合并去重后的可用模型，可在右侧直接发起真实请求验证</p>
-      </div>
-
-      <div class="mx-card">
-        <div class="mx-card-head">
-          <span class="mx-card-title">模型列表</span>
-          <span class="mx-badge" id="modelCount">0</span>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">模型</h1>
+          <p class="page-sub">合并去重后的可用模型，按提供商分组；右侧可直接发真实请求验证</p>
         </div>
-        <div class="mx-card-body">
-          <div class="mx-input-wrap" style="margin-bottom:12px">
-            <span class="mx-input-icon">
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
-            </span>
-            <input class="mx-input" id="modelFilter" placeholder="筛选模型名称…">
+        <div class="page-tools"><div class="chips" data-pfilter></div></div>
+      </div>
+      <div class="page-body">
+        <div class="models-layout">
+          <div class="models-main">
+            <div class="toolbar">
+              <label class="search">
+                <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/></svg>
+                <input id="modelFilter" placeholder="搜索模型，按 / 聚焦">
+              </label>
+              <div class="segmented" id="channelFilter">
+                <button class="mx-btn" data-channel="all">全部</button>
+                <button class="mx-btn" data-channel="benefit">免费</button>
+                <button class="mx-btn" data-channel="package">套餐</button>
+              </div>
+            </div>
+            <div id="modelSections"></div>
           </div>
-          <div class="mx-table-wrap">
-            <table class="mx-table">
-              <thead><tr><th>模型</th><th>通道</th><th>上下文</th><th>最大输出</th><th>可用账号</th><th>操作</th></tr></thead>
-              <tbody id="modelRows"></tbody>
-            </table>
-          </div>
+
+          <aside class="test-panel" id="testPanel">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">请求测试</div>
+                <div class="panel-tools"><span class="mx-badge mx-badge-neutral" id="testBadge">未选择</span></div>
+              </div>
+              <div class="panel-body">
+                <label class="mx-label">模型</label>
+                <div class="picker" id="modelPicker">
+                  <button class="picker-trigger" type="button" id="modelPickerBtn" aria-haspopup="listbox" aria-expanded="false">
+                    <span class="picker-value placeholder" id="modelPickerValue">选择模型</span>
+                    <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+                  </button>
+                  <div class="picker-pop" id="modelPickerPop" hidden>
+                    <div class="search picker-search" style="width:100%">
+                      <input id="modelPickerSearch" placeholder="搜索模型…" autocomplete="off">
+                    </div>
+                    <div class="picker-list" id="modelPickerList" role="listbox"></div>
+                  </div>
+                </div>
+
+                <label class="mx-label" style="margin-top:12px">提示词</label>
+                <div class="mx-input-wrap mx-textarea-wrap">
+                  <textarea class="mx-textarea" id="testPrompt" rows="3">只回复两个字：成功</textarea>
+                </div>
+                <div class="row-actions" style="margin-top:12px">
+                  <button class="mx-btn mx-btn-primary" id="runTestBtn">发送测试</button>
+                  <span class="mx-helper" id="testMeta"></span>
+                </div>
+                <div id="testOutput" hidden style="margin-top:12px"></div>
+              </div>
+            </div>
+          </aside>
         </div>
       </div>
-
-      <div class="mx-card" style="margin-top:16px" id="testCard">
-        <div class="mx-card-head">
-          <span class="mx-card-title">请求测试</span>
-          <span class="mx-badge" id="testModelBadge">未选择</span>
-        </div>
-        <div class="mx-card-body">
-          <label class="mx-label">提示词</label>
-          <div class="mx-textarea-wrap">
-            <textarea class="mx-input" id="testPrompt" rows="3">只回复两个字：成功</textarea>
-          </div>
-          <div style="display:flex;gap:8px;align-items:center;margin-top:12px">
-            <button class="mx-btn mx-btn-primary" id="runTestBtn" data-ripple>发送测试</button>
-            <span class="mx-helper" id="testMeta"></span>
-          </div>
-          <div id="testOutput" hidden style="margin-top:12px">
-            <label class="mx-label">响应</label>
-            <pre id="testPre" style="background:var(--mx-s3);padding:12px;border-radius:var(--mx-r-sm);white-space:pre-wrap;word-break:break-word;font-family:var(--mx-mono);font-size:13px;max-height:340px;overflow:auto"></pre>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- 额度 -->
-    <section class="route" id="route-quota" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">额度</h1>
-        <p class="mx-page-sub">华为云 CodeArts 套餐 credit 与 token 消耗（数据来自官方统计接口）</p>
-      </div>
-
-      <div class="mx-stat-grid">
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-primary)">
-          <div class="mx-stat-label">套餐总额度</div>
-          <div class="mx-stat-value" id="qTotal">—</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-green)">
-          <div class="mx-stat-label">剩余额度</div>
-          <div class="mx-stat-value" id="qRemain">—</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-amber)">
-          <div class="mx-stat-label">已消耗</div>
-          <div class="mx-stat-value" id="qUsed">—</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-blue)">
-          <div class="mx-stat-label">累计 Tokens</div>
-          <div class="mx-stat-value" id="qTokens">—</div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">各账号额度</span>
-          <button class="mx-btn mx-btn-secondary mx-btn-sm" id="refreshQuotaBtn" data-ripple>刷新额度</button>
-        </div>
-        <div class="mx-card-body">
-          <div id="quotaAccounts"></div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">华为云控制台</span>
-        </div>
-        <div class="mx-card-body">
-          <div id="quotaLinks"></div>
-          <p class="mx-helper">CodeArts 采用订阅套餐 + credit 计费，额度变动请以控制台为准。</p>
-        </div>
-      </div>
-
     </section>
 
     <!-- 用量 -->
     <section class="route" id="route-usage" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">用量</h1>
-        <p class="mx-page-sub">经本代理转发的请求统计，数据来自本地记录</p>
-      </div>
-
-      <div class="mx-stat-grid">
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-primary)">
-          <div class="mx-stat-label">请求数</div>
-          <div class="mx-stat-value" id="uRequests">0</div>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">用量</h1>
+          <p class="page-sub">经本代理转发的请求，按提供商拆分；数据来自本地记录</p>
         </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-green)">
-          <div class="mx-stat-label">总 Tokens</div>
-          <div class="mx-stat-value" id="uTokens">0</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-blue)">
-          <div class="mx-stat-label">平均耗时</div>
-          <div class="mx-stat-value" id="uLatency">0</div>
-        </div>
-        <div class="mx-stat" style="--mx-stat-accent: var(--mx-error)">
-          <div class="mx-stat-label">失败数</div>
-          <div class="mx-stat-value" id="uFailed">0</div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">趋势</span>
-          <div class="range-picker" id="usageRange">
-            <button class="mx-btn mx-btn-sm mx-btn-secondary active" data-hours="24">24 小时</button>
-            <button class="mx-btn mx-btn-sm mx-btn-secondary" data-hours="168">7 天</button>
-            <button class="mx-btn mx-btn-sm mx-btn-secondary" data-hours="720">30 天</button>
-          </div>
-        </div>
-        <div class="mx-card-body">
-          <div id="usageChart" class="usage-chart"></div>
-        </div>
-      </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head"><span class="mx-card-title">按模型</span></div>
-        <div class="mx-card-body">
-          <div class="mx-table-wrap">
-            <table class="mx-table">
-              <thead><tr><th>模型</th><th>请求</th><th>Tokens</th><th>平均耗时</th></tr></thead>
-              <tbody id="usageByModel"></tbody>
-            </table>
+        <div class="page-tools">
+          <div class="segmented" id="usageRange">
+            <button class="mx-btn" data-hours="1">1 小时</button>
+            <button class="mx-btn active" data-hours="24">24 小时</button>
+            <button class="mx-btn" data-hours="168">7 天</button>
+            <button class="mx-btn" data-hours="720">30 天</button>
           </div>
         </div>
       </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head">
-          <span class="mx-card-title">最近请求</span>
-          <span class="mx-badge" id="usageRetained">0</span>
+      <div class="page-body">
+        <div class="toolbar" style="margin-bottom:0">
+          <span class="page-note" id="usageMeta"></span>
+          <div class="chips spacer" data-pfilter></div>
         </div>
-        <div class="mx-card-body">
-          <div class="mx-table-wrap">
-            <table class="mx-table">
-              <thead><tr><th>时间</th><th>模型</th><th>账号</th><th>Tokens</th><th>耗时</th><th>结果</th></tr></thead>
-              <tbody id="usageRecent"></tbody>
-            </table>
-          </div>
-        </div>
+        <div id="usageBody"></div>
       </div>
     </section>
 
-    <!-- 签到 -->
-    <section class="route" id="route-checkin" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">每日签到</h1>
-        <p class="mx-page-sub">自动领取「活动福利」的每日积分，使用账号 AK/SK 鉴权</p>
-      </div>
-
-      <div class="mx-card">
-        <div class="mx-card-head">
-          <span class="mx-card-title">签到状态</span>
-          <div style="display:flex;gap:8px;align-items:center">
-            <span class="mx-badge" id="checkinBadge">检查中…</span>
-            <button class="mx-btn mx-btn-primary mx-btn-sm" id="runCheckinBtn" data-ripple>立即签到</button>
+    <!-- 华为云：额度与签到 -->
+    <section class="route" id="route-huawei" hidden>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">额度与签到</h1>
+          <p class="page-sub">仅华为云 CodeArts 有 credit 与每日签到；其它提供商按 token 计费</p>
+        </div>
+        <div class="page-tools">
+          <div class="segmented" id="huaweiTabs">
+            <button class="mx-btn active" data-tab="quota">额度</button>
+            <button class="mx-btn" data-tab="checkin">签到</button>
           </div>
         </div>
-        <div class="mx-card-body">
-          <div id="checkinMessage" class="helper-block">正在查询…</div>
-          <div id="checkinLast" class="helper-block" hidden></div>
-          <div id="checkinAccounts"></div>
-        </div>
       </div>
-
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head"><span class="mx-card-title">说明</span></div>
-        <div class="mx-card-body">
-          <p class="helper-block">
-            签到接口走 <code>snap-access</code> 网关的 <code>/v1/ops/*</code>，
-            使用与聊天相同的 AK/SK 签名鉴权，无需浏览器或额外登录。
-          </p>
-          <ol class="steps">
-            <li>服务启动 15 秒后检查一次，之后每 30 分钟一轮</li>
-            <li>自动逐项领取所有每日签到活动（claim + confirm），已到账则跳过</li>
-            <li>领取后复查到账状态，失败项会在下一轮继续处理</li>
-          </ol>
-          <p class="helper-block" style="margin-top:10px">
-            <strong>签名要点：</strong>该接口要求携带 <code>X-Sdk-Content-Sha256</code>
-            头并参与签名；缺少时华为云返回 <code>APIG.0301</code> 签名校验失败。
-            channel 必须用 <code>IDE</code>（<code>WEB</code> 走浏览器会话，不认 AK/SK）。
-          </p>
-        </div>
-      </div>
+      <div class="page-body" id="huaweiBody"></div>
     </section>
 
     <!-- 客户端接入 -->
     <section class="route" id="route-connect" hidden>
-      <div class="mx-page-head">
-        <h1 class="mx-page-title">客户端接入</h1>
-        <p class="mx-page-sub">任何支持自定义 OpenAI 端点的工具都能直接连接</p>
-      </div>
-      <div class="mx-card">
-        <div class="mx-card-head"><span class="mx-card-title">连接参数</span></div>
-        <div class="mx-card-body">
-          <div class="kv"><span class="kv-k">Base URL</span><code class="kv-v" id="connBase">—</code></div>
-          <div class="kv"><span class="kv-k">API Key</span><code class="kv-v" id="connKey">codearts</code></div>
-          <div class="kv" id="mobileDataRow" hidden><span class="kv-k">数据目录</span><code class="kv-v" id="mobileDataDir"></code></div>
-          <div class="kv"><span class="kv-k">Model</span><code class="kv-v" id="connModel">—</code></div>
-          <p class="mx-helper" id="connKeyHint">API Key 可填任意非空字符串；代理不校验它，实际鉴权由华为云 AK/SK 完成。</p>
+      <div class="page-head">
+        <div class="page-head-text">
+          <h1 class="page-title">客户端接入</h1>
+          <p class="page-sub">任何支持自定义 OpenAI 端点的工具都能直接连接</p>
         </div>
       </div>
-      <div class="mx-card" style="margin-top:16px" id="desktopAccessCard">
-        <div class="mx-card-head"><span class="mx-card-title">局域网访问</span></div>
-        <div class="mx-card-body">
-          <p class="mx-helper">默认仅本机访问。开启后监听 0.0.0.0，客户端必须使用 API Key，管理面板必须登录；保存后重启服务生效。</p>
-          <label class="mx-label" style="margin-top:12px"><input id="lanEnabled" type="checkbox"> 允许局域网设备访问</label>
-          <div class="mx-input-wrap" style="margin-top:12px">
-            <input class="mx-input" id="lanPassword" type="password" autocomplete="new-password" placeholder="管理密码（首次开启至少 12 位）">
+
+      <div class="page-body">
+        <div class="connect-grid">
+          <div class="panel">
+            <div class="panel-head"><div class="panel-title">连接参数</div></div>
+            <div class="panel-body">
+              <div class="kv">
+                <span class="kv-k">Base URL</span>
+                <code class="kv-v" id="connBase">—</code>
+                <button class="icon-btn" data-copy="#connBase" title="复制" aria-label="复制 Base URL">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </div>
+              <div class="kv">
+                <span class="kv-k">API Key</span>
+                <code class="kv-v" id="connKey">codearts</code>
+                <button class="icon-btn" data-copy="#connKey" title="复制" aria-label="复制 API Key">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+              </div>
+              <div class="kv" id="mobileDataRow" hidden>
+                <span class="kv-k">数据目录</span>
+                <code class="kv-v" id="mobileDataDir"></code>
+              </div>
+              <div class="kv">
+                <span class="kv-k">示例模型</span>
+                <div class="mx-input-wrap kv-picker">
+                  <select class="mx-input" id="connModel"></select>
+                </div>
+              </div>
+              <p class="mx-helper" id="connKeyHint">API Key 可填任意非空字符串；代理不校验它，实际鉴权由上游账号完成。</p>
+            </div>
           </div>
-          <div class="mx-input-wrap" id="lanCurrentPasswordWrap" style="margin-top:12px" hidden>
-            <input class="mx-input" id="lanCurrentPassword" type="password" autocomplete="current-password" placeholder="当前管理密码（关闭局域网时验证）">
-          </div>
-          <div class="kv"><span class="kv-k">当前监听</span><code class="kv-v" id="lanListen">—</code></div>
-          <p class="mx-helper" id="lanStatus"></p>
-          <div class="row-actions" style="margin-top:12px">
-            <button class="mx-btn mx-btn-primary mx-btn-sm" id="saveAccessBtn">保存访问设置</button>
-            <button class="mx-btn mx-btn-ghost mx-btn-sm" id="logoutBtn" hidden>退出管理登录</button>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div class="panel-title">接入示例</div>
+              <div class="panel-tools">
+                <div class="segmented" id="snippetTabs">
+                  <button class="mx-btn active" data-snippet="curl">curl</button>
+                  <button class="mx-btn" data-snippet="python">Python</button>
+                  <button class="mx-btn" data-snippet="env">环境变量</button>
+                </div>
+              </div>
+            </div>
+            <div class="panel-body">
+              <div class="code-block">
+                <button class="icon-btn code-copy" data-copy="#snippetCode" title="复制" aria-label="复制代码">
+                  <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>
+                <pre id="snippetCode"></pre>
+              </div>
+              <p class="mx-helper">非 CodeArts 的模型在名称前带前缀，例如 <code>wb/glm-4.6</code>、<code>trae/…</code>、<code>raccoon/…</code>。</p>
+            </div>
           </div>
         </div>
-      </div>
-      <div class="mx-card" style="margin-top:16px">
-        <div class="mx-card-head"><span class="mx-card-title">注意事项</span></div>
-        <div class="mx-card-body">
-          <ul class="notes">
-            <li>单账号套餐并发上限约为 3；多账号模式下超出会自动切换账号重试。</li>
-            <li>强推理模型的思维链会占用输出额度，<code>max_tokens</code> 建议不低于 2000。</li>
-            <li id="connNetworkHint">本服务默认绑定 <code>127.0.0.1</code>，同网段其他机器无法访问。</li>
-            <li>每次调用都会消耗华为云 CodeArts 额度。</li>
-          </ul>
+
+        <div class="panel" id="desktopAccessCard" style="margin-top:14px">
+          <div class="panel-head"><div class="panel-title">局域网访问</div></div>
+          <div class="panel-body">
+            <p class="mx-helper">默认仅本机访问。开启后监听 0.0.0.0，客户端必须使用 API Key，管理面板必须登录；保存后重启服务生效。</p>
+            <label class="switch-row">
+              <span>允许局域网设备访问</span>
+              <span class="mx-switch">
+                <input id="lanEnabled" type="checkbox">
+                <span class="mx-switch-track"><span class="mx-switch-thumb"></span></span>
+              </span>
+            </label>
+            <div class="mx-input-wrap" style="margin-top:10px">
+              <input class="mx-input" id="lanPassword" type="password" autocomplete="new-password" placeholder="管理密码（首次开启至少 12 位）">
+            </div>
+            <div class="mx-input-wrap" id="lanCurrentPasswordWrap" style="margin-top:10px" hidden>
+              <input class="mx-input" id="lanCurrentPassword" type="password" autocomplete="current-password" placeholder="当前管理密码（关闭局域网时验证）">
+            </div>
+            <div class="kv"><span class="kv-k">当前监听</span><code class="kv-v" id="lanListen">—</code></div>
+            <p class="mx-helper" id="lanStatus"></p>
+            <div class="row-actions" style="margin-top:6px">
+              <button class="mx-btn mx-btn-primary mx-btn-sm" id="saveAccessBtn">保存访问设置</button>
+              <button class="mx-btn mx-btn-ghost mx-btn-sm" id="logoutBtn" hidden>退出管理登录</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel" style="margin-top:14px">
+          <div class="panel-head"><div class="panel-title">注意事项</div></div>
+          <div class="panel-body">
+            <ul class="notes">
+              <li>单账号套餐并发有上限；多账号模式下超出会自动换号重试，冷却中的账号排到队尾。</li>
+              <li>强推理模型的思维链会占用输出额度，<code>max_tokens</code> 建议不低于 2000。</li>
+              <li id="connNetworkHint">本服务默认绑定 <code>127.0.0.1</code>，同网段其他机器无法访问。</li>
+              <li>CodeArts 每次调用都会消耗套餐 credit；其它提供商按各自 token 规则计费。</li>
+            </ul>
+          </div>
         </div>
       </div>
     </section>
@@ -496,13 +396,30 @@
 
   <nav class="mx-bottom-nav">
     <ul class="mx-bottom-nav-items">
-      <li class="mx-btm-item active" data-route="overview"><span>概览</span></li>
-      <li class="mx-btm-item" data-route="accounts"><span>账号</span></li>
-      <li class="mx-btm-item" data-route="models"><span>模型</span></li>
-      <li class="mx-btm-item" data-route="quota"><span>额度</span></li>
-      <li class="mx-btm-item" data-route="usage"><span>用量</span></li>
-      <li class="mx-btm-item" data-route="checkin"><span>签到</span></li>
-      <li class="mx-btm-item" data-route="connect"><span>接入</span></li>
+      <li class="mx-btm-item" data-route="overview">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
+        <span>概览</span>
+      </li>
+      <li class="mx-btm-item" data-route="accounts">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <span>账号</span>
+      </li>
+      <li class="mx-btm-item" data-route="models">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><path d="M3.27 6.96L12 12.01l8.73-5.05"/><path d="M12 22.08V12"/></svg>
+        <span>模型</span>
+      </li>
+      <li class="mx-btm-item" data-route="usage">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 15l4-6 4 3 4-7"/></svg>
+        <span>用量</span>
+      </li>
+      <li class="mx-btm-item" data-route="huawei">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 6v12M9 9h5a2 2 0 0 1 0 4H9"/></svg>
+        <span>权益</span>
+      </li>
+      <li class="mx-btm-item" data-route="connect">
+        <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+        <span>接入</span>
+      </li>
     </ul>
   </nav>
 </div>
@@ -512,40 +429,95 @@
   <div class="mx-modal">
     <div class="mx-modal-head">
       <span class="mx-modal-title" id="accountModalTitle">添加账号</span>
-      <button class="mx-modal-close" data-close-modal>✕</button>
+      <button class="mx-modal-close" data-close-modal aria-label="关闭">✕</button>
     </div>
     <div class="mx-modal-body">
-      <label class="mx-label">账号标识</label>
+      <label class="mx-label">提供商</label>
+      <div class="mx-input-wrap">
+        <select class="mx-input" id="fProvider"></select>
+      </div>
+      <span class="mx-helper" id="providerHint"></span>
+
+      <label class="mx-label" style="margin-top:12px">账号标识</label>
       <div class="mx-input-wrap">
         <input class="mx-input" id="fId" placeholder="例如 main、backup">
       </div>
-      <span class="mx-helper">留空自动生成；用于日志和缓存文件名</span>
+      <span class="mx-helper">留空自动生成；用于日志和用量统计</span>
 
-      <label class="mx-label" style="margin-top:12px">Access Key</label>
-      <div class="mx-input-wrap">
-        <input class="mx-input" id="fAk" placeholder="华为云 Access Key">
+      <div id="codeartsFields">
+        <label class="mx-label" style="margin-top:12px">Access Key</label>
+        <div class="mx-input-wrap">
+          <input class="mx-input" id="fAk" placeholder="华为云 Access Key">
+        </div>
+
+        <label class="mx-label" style="margin-top:12px">Secret Key</label>
+        <div class="mx-input-wrap">
+          <input class="mx-input" id="fSk" type="password" placeholder="华为云 Secret Key">
+        </div>
+        <span class="mx-helper" id="editHint" hidden>留空表示不修改原有密钥</span>
       </div>
 
-      <label class="mx-label" style="margin-top:12px">Secret Key</label>
-      <div class="mx-input-wrap">
-        <input class="mx-input" id="fSk" type="password" placeholder="华为云 Secret Key">
+      <div id="tokenFields" hidden>
+        <label class="mx-label" style="margin-top:12px">Access Token</label>
+        <div class="mx-input-wrap">
+          <input class="mx-input" id="fToken" type="password" placeholder="登录后的 access token">
+        </div>
+        <span class="mx-helper" id="tokenHint" hidden>留空表示不修改原有 token</span>
+        <span class="mx-helper">从对应产品登录后的请求头 <code>Authorization: Bearer …</code> 复制；Trae 另有 x-ide-token。</span>
+
+        <div id="siteField">
+          <label class="mx-label" style="margin-top:12px">站点</label>
+          <div class="mx-input-wrap">
+            <select class="mx-input" id="fSite"></select>
+          </div>
+        </div>
       </div>
-      <span class="mx-helper" id="editHint" hidden>留空表示不修改原有密钥</span>
     </div>
     <div class="mx-modal-foot">
       <button class="mx-btn mx-btn-ghost" data-close-modal>取消</button>
-      <button class="mx-btn mx-btn-primary" id="saveAccountBtn" data-ripple>保存</button>
+      <button class="mx-btn mx-btn-primary" id="saveAccountBtn">保存</button>
     </div>
   </div>
 </div>
 
-<script src="/vendor/utils/smooth-corner.js"></script>
+<!-- OAuth 登录弹窗 -->
+<div class="mx-modal-overlay" id="oauthModal">
+  <div class="mx-modal">
+    <div class="mx-modal-head">
+      <span class="mx-modal-title" id="oauthModalTitle">登录</span>
+      <button class="mx-modal-close" data-close-modal aria-label="关闭">✕</button>
+    </div>
+    <div class="mx-modal-body">
+      <div class="oauth-status">
+        <span class="spinner" id="oauthSpinner"></span>
+        <p id="oauthHint">正在发起授权…</p>
+      </div>
+      <div class="row-actions" style="margin-top:12px">
+        <button class="mx-btn mx-btn-primary" id="oauthLinkBtn" hidden>打开授权页</button>
+        <button class="mx-btn mx-btn-ghost" id="oauthRetryBtn" hidden>重新发起</button>
+      </div>
+      <div id="oauthCallbackWrap" hidden style="margin-top:12px">
+        <label class="mx-label">回调链接</label>
+        <div class="mx-input-wrap">
+          <input class="mx-input" id="oauthCallbackInput" placeholder="粘贴授权完成后浏览器地址栏里的整条链接">
+        </div>
+        <div class="row-actions" style="margin-top:8px">
+          <button class="mx-btn mx-btn-secondary" id="oauthCallbackSubmit">完成登录</button>
+        </div>
+        <p class="mx-helper">若浏览器已自动跳回并提示成功，可忽略此项。远程或局域网访问时用粘贴方式。</p>
+      </div>
+    </div>
+    <div class="mx-modal-foot">
+      <button class="mx-btn mx-btn-ghost" data-close-modal>关闭</button>
+    </div>
+  </div>
+</div>
+
 <script src="/vendor/utils/ripple.js"></script>
-<script src="/vendor/utils/counter.js"></script>
 <script src="/vendor/utils/theme.js"></script>
 <script src="/vendor/utils/modal.js"></script>
 <script src="/vendor/utils/toast.js"></script>
 <script src="/console-init.js"></script>
-<script src="/app.js?v=1.3.0"></script>
+<script src="/app.js?v=3.0.0"></script>
 </body>
 </html>

@@ -4,24 +4,49 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>CodeArts2API 管理登录</title>
+<link href="https://cdn.jsdelivr.net/npm/misans@4.1/lib/Normal/MiSans-Regular.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/misans@4.1/lib/Normal/MiSans-Medium.min.css" rel="stylesheet">
+<link href="https://cdn.jsdelivr.net/npm/misans@4.1/lib/Normal/MiSans-Semibold.min.css" rel="stylesheet">
 <link rel="stylesheet" href="/vendor/core/tokens.css">
 <link rel="stylesheet" href="/vendor/core/base.css">
-<link rel="stylesheet" href="/vendor/components/card.css">
 <link rel="stylesheet" href="/vendor/components/button.css">
 <link rel="stylesheet" href="/vendor/components/input.css">
+<link rel="stylesheet" href="/app.css?v=3.0.0">
 <link rel="stylesheet" href="/login.css">
+<script>
+  // 与控制台共用同一个主题键，登录页不单独记一份；没存过就保持深色默认。
+  try {
+    var t = localStorage.getItem('mx-theme');
+    if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t;
+  } catch (e) {}
+</script>
 </head>
 <body>
-<main class="login mx-card">
-  <div class="mx-card-body">
-    <h1>CodeArts2API 控制台</h1>
-    <p>此服务已启用访问保护。请输入管理密码；这与华为云账号、客户端 API Key 无关。</p>
+<main class="login">
+  <div class="login-head">
+    <div class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M4 17l6-6-6-6"/><path d="M12 19h8"/>
+      </svg>
+    </div>
+    <div>
+      <div class="login-title">CodeArts2API</div>
+      <div class="login-sub">管理控制台</div>
+    </div>
+  </div>
+
+  <div class="login-body">
+    <p class="login-desc">此服务已启用访问保护。请输入管理密码；这与华为云账号、客户端 API Key 无关。</p>
     <form id="loginForm">
-      <input class="mx-input" id="password" type="password" autocomplete="current-password" placeholder="管理密码" autofocus required>
+      <div class="mx-input-wrap">
+        <input class="mx-input" id="password" type="password" autocomplete="current-password" placeholder="管理密码" autofocus required>
+      </div>
       <button class="mx-btn mx-btn-primary" id="submit" type="submit">登录</button>
-      <p id="error" role="alert"></p>
+      <p class="login-error" id="error" role="alert"></p>
     </form>
   </div>
+
+  <div class="login-foot">登录状态会保留到浏览器会话结束</div>
 </main>
 <script src="/login.js"></script>
 </body>
