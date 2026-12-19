@@ -4,7 +4,7 @@
 
 use std::path::PathBuf;
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, patch, post};
@@ -35,6 +35,26 @@ struct AccountRecord {
     oauth: bool,
     #[serde(default = "default_true")]
     enabled: bool,
+    /// 上游 provider：codearts（默认）/ workbuddy / trae / raccoon。
+    /// 面板编辑账号时必须原样保留，否则会把其它 provider 的账号写坏。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider: Option<String>,
+    /// 非 CodeArts provider 的访问令牌。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    token: Option<String>,
+    /// 非 CodeArts provider 的刷新令牌（OAuth 登录写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    /// 访问令牌到期时刻（epoch 秒）。
+    #[serde(default, skip_serializing_if = "is_zero")]
+    token_expires_at: i64,
+    /// provider 专属选项。
+    #[serde(default, skip_serializing_if = "std::collections::HashMap::is_empty")]
+    opts: std::collections::HashMap<String, String>,
+}
+
+fn is_zero(v: &i64) -> bool {
+    *v == 0
 }
 
 fn default_true() -> bool {
@@ -44,15 +64,21 @@ fn default_true() -> bool {
 pub fn router() -> axum::Router<WebState> {
     axum::Router::new()
         .route("/api/status", get(status))
+        .route("/api/providers", get(providers))
         .route("/api/accounts", get(list_accounts).post(add_account))
         .route(
             "/api/accounts/{id}",
             patch(update_account).delete(delete_account),
         )
+        .route("/api/accounts/{id}/test", post(test_account))
         .route("/api/refresh", post(refresh_models))
         .route("/api/test", post(test_model))
         .route("/api/oauth/start", post(crate::oauth::flow::start))
         .route("/api/oauth/poll", post(crate::oauth::flow::poll))
+        .route(
+            "/api/oauth/callback",
+            post(crate::oauth::flow::provider_callback_manual),
+        )
         .route(
             "/api/oauth/account/{account}",
             axum::routing::delete(oauth_logout),
@@ -182,6 +208,11 @@ pub async fn resolve_account(
         security_token: Some(identity.security_token.clone()),
         kind: account.kind.clone(),
         enabled: account.enabled,
+        provider: account.provider,
+        token: account.token.clone(),
+        refresh_token: account.refresh_token.clone(),
+        token_expires_at: account.token_expires_at,
+        opts: account.opts.clone(),
     })
 }
 
@@ -212,7 +243,13 @@ pub async fn status(State(state): State<WebState>) -> Response {
         accounts.push(json!({
             "id": account.id,
             "ak": account.masked_ak(),
+            "provider": account.provider.as_str(),
+            "provider_label": account.provider.label(),
+            "site": account.opt_str("site"),
             "enabled": account.enabled,
+            "oauth": account.is_oauth(),
+            "auto_refresh": account.refresh_token.is_some(),
+            "token_expires_at": account.token_expires_at,
             "models": models,
             "model_count": models.len(),
         }));
@@ -348,6 +385,29 @@ pub async fn status(State(state): State<WebState>) -> Response {
     .into_response()
 }
 
+/// GET /api/providers —— 上游 provider 元数据，前端据此分区渲染。
+pub async fn providers() -> Response {
+    let items: Vec<Value> = crate::providers::Provider::all()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.as_str(),
+                "label": p.label(),
+                "prefix": p.prefix(),
+                "auth": if p.is_codearts() { "aksk" } else { "token" },
+                "oauth": true,
+                "quota": p.is_codearts(),
+                "checkin": p.is_codearts(),
+                "sites": p.sites()
+                    .iter()
+                    .map(|(value, label)| json!({"value": value, "label": label}))
+                    .collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    Json(json!({ "providers": items })).into_response()
+}
+
 /// GET /api/accounts —— 账号列表（密钥打码）。
 pub async fn list_accounts(State(state): State<WebState>) -> Response {
     let cfg = state.config();
@@ -366,6 +426,9 @@ pub async fn list_accounts(State(state): State<WebState>) -> Response {
             json!({
                 "id": a.id,
                 "ak": a.masked_ak(),
+                "provider": a.provider.as_str(),
+                "provider_label": a.provider.label(),
+                "site": a.opt_str("site"),
                 "enabled": a.enabled,
                 "model_count": count,
             })
@@ -377,29 +440,33 @@ pub async fn list_accounts(State(state): State<WebState>) -> Response {
 #[derive(Deserialize)]
 pub struct AddAccountRequest {
     pub id: Option<String>,
+    #[serde(default)]
     pub ak: String,
+    #[serde(default)]
     pub sk: String,
+    /// 上游 provider：codearts（默认）/ workbuddy / trae / raccoon
+    #[serde(default)]
+    pub provider: Option<String>,
+    /// 非 CodeArts provider 的访问令牌
+    #[serde(default)]
+    pub token: Option<String>,
+    /// 站点：workbuddy=domestic/intl，trae=cn/intl
+    #[serde(default)]
+    pub site: Option<String>,
     #[serde(default = "default_true")]
     pub enabled: bool,
 }
 
-/// POST /api/accounts —— 新增账号。
+/// POST /api/accounts —— 新增账号（CodeArts 用 AK/SK，其它 provider 用 token）。
 pub async fn add_account(
     State(state): State<WebState>,
     Json(req): Json<AddAccountRequest>,
 ) -> Response {
-    let ak = req.ak.trim().to_string();
-    let sk = req.sk.trim().to_string();
-    if ak.is_empty() || sk.is_empty() {
-        return err(StatusCode::BAD_REQUEST, "ak 和 sk 不能为空");
-    }
-    // 防呆：华为云 AK 通常是 20 位大写字母数字
-    if ak.len() < 16 || sk.len() < 16 {
-        return err(
-            StatusCode::BAD_REQUEST,
-            "ak / sk 长度异常，请确认没有复制漏",
-        );
-    }
+    let provider = req
+        .provider
+        .as_deref()
+        .and_then(crate::providers::Provider::parse)
+        .unwrap_or(crate::providers::Provider::CodeArts);
 
     let path = accounts_file_path(&state.config());
     let mut accounts = match read_accounts(&path) {
@@ -407,26 +474,72 @@ pub async fn add_account(
         Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, e),
     };
 
-    if accounts.iter().any(|a| a.ak == ak) {
-        return err(StatusCode::CONFLICT, "该 AK 已存在");
-    }
-
     let mut id = req.id.unwrap_or_default().trim().to_string();
     if id.is_empty() {
-        id = format!("account{}", accounts.len() + 1);
+        id = if provider.is_codearts() {
+            format!("account{}", accounts.len() + 1)
+        } else {
+            format!("{}-{}", provider.prefix(), accounts.len() + 1)
+        };
     }
     while accounts.iter().any(|a| a.id == id) {
         id.push('_');
     }
-
     let old = accounts.clone();
-    accounts.push(AccountRecord {
-        id: id.clone(),
-        ak,
-        sk,
-        oauth: false,
-        enabled: req.enabled,
-    });
+
+    if provider.is_codearts() {
+        let ak = req.ak.trim().to_string();
+        let sk = req.sk.trim().to_string();
+        if ak.is_empty() || sk.is_empty() {
+            return err(StatusCode::BAD_REQUEST, "ak 和 sk 不能为空");
+        }
+        // 防呆：华为云 AK 通常是 20 位大写字母数字
+        if ak.len() < 16 || sk.len() < 16 {
+            return err(
+                StatusCode::BAD_REQUEST,
+                "ak / sk 长度异常，请确认没有复制漏",
+            );
+        }
+        if accounts.iter().any(|a| a.ak == ak) {
+            return err(StatusCode::CONFLICT, "该 AK 已存在");
+        }
+        accounts.push(AccountRecord {
+            id: id.clone(),
+            ak,
+            sk,
+            oauth: false,
+            enabled: req.enabled,
+            provider: None,
+            token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            opts: Default::default(),
+        });
+    } else {
+        let token = req.token.unwrap_or_default().trim().to_string();
+        if token.is_empty() {
+            return err(
+                StatusCode::BAD_REQUEST,
+                format!("{} 账号必须填写 access token", provider.label()),
+            );
+        }
+        let mut opts = std::collections::HashMap::new();
+        if let Some(site) = req.site.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            opts.insert("site".to_string(), site.to_string());
+        }
+        accounts.push(AccountRecord {
+            id: id.clone(),
+            ak: String::new(),
+            sk: String::new(),
+            oauth: false,
+            enabled: req.enabled,
+            provider: Some(provider.as_str().to_string()),
+            token: Some(token),
+            refresh_token: None,
+            token_expires_at: 0,
+            opts,
+        });
+    }
 
     match commit_accounts(&state, &path, &old, &accounts).await {
         Ok(n) => Json(json!({"ok": true, "id": id, "active_accounts": n})).into_response(),
@@ -439,9 +552,13 @@ pub struct UpdateAccountRequest {
     pub ak: Option<String>,
     pub sk: Option<String>,
     pub enabled: Option<bool>,
+    /// 非 CodeArts provider 的访问令牌（轮换）
+    pub token: Option<String>,
+    /// 站点（workbuddy/trae），空串表示清除
+    pub site: Option<String>,
 }
 
-/// PATCH /api/accounts/{id} —— 修改账号（启用状态 / 密钥轮换）。
+/// PATCH /api/accounts/{id} —— 修改账号（启用状态 / 密钥 / token 轮换）。
 pub async fn update_account(
     State(state): State<WebState>,
     Path(id): Path<String>,
@@ -481,6 +598,25 @@ pub async fn update_account(
             t.sk = sk;
         }
     }
+    if let Some(token) = req.token {
+        let token = token.trim().to_string();
+        if let Some(t) = accounts.iter_mut().find(|a| a.id == id) {
+            if token.is_empty() {
+                return err(StatusCode::BAD_REQUEST, "token 不能为空");
+            }
+            t.token = Some(token);
+        }
+    }
+    if let Some(site) = req.site {
+        let site = site.trim().to_string();
+        if let Some(t) = accounts.iter_mut().find(|a| a.id == id) {
+            if site.is_empty() {
+                t.opts.remove("site");
+            } else {
+                t.opts.insert("site".to_string(), site);
+            }
+        }
+    }
 
     match commit_accounts(&state, &path, &old, &accounts).await {
         Ok(n) => Json(json!({"ok": true, "active_accounts": n})).into_response(),
@@ -508,8 +644,16 @@ pub async fn delete_account(State(state): State<WebState>, Path(id): Path<String
     }
 }
 
-/// POST /api/refresh —— 重新同步所有账号的模型。
-pub async fn refresh_models(State(state): State<WebState>) -> Response {
+/// POST /api/refresh —— 重新同步账号的模型；可选 `?provider=` 只同步一家。
+#[derive(Deserialize, Default)]
+pub struct RefreshQuery {
+    pub provider: Option<String>,
+}
+
+pub async fn refresh_models(
+    State(state): State<WebState>,
+    Query(query): Query<RefreshQuery>,
+) -> Response {
     if state.config().explicit_data_dir {
         if let Err(e) = state.reload_config() {
             return err(StatusCode::BAD_REQUEST, e);
@@ -519,9 +663,16 @@ pub async fn refresh_models(State(state): State<WebState>) -> Response {
             return err(StatusCode::BAD_REQUEST, e);
         }
     }
+    let wanted = query
+        .provider
+        .as_deref()
+        .and_then(crate::providers::Provider::parse);
     let pool = state.pool.read().await.clone();
     let mut report = Vec::new();
     for catalog in pool.catalogs() {
+        if wanted.is_some_and(|p| catalog.provider() != p) {
+            continue;
+        }
         let ok = catalog.refresh().await;
         report.push(json!({
             "account": catalog.account_id(),
@@ -530,6 +681,43 @@ pub async fn refresh_models(State(state): State<WebState>) -> Response {
         }));
     }
     Json(json!({"ok": true, "accounts": report})).into_response()
+}
+
+/// POST /api/accounts/{id}/test —— 探测账号凭证现在是否仍然可用。
+pub async fn test_account(State(state): State<WebState>, Path(id): Path<String>) -> Response {
+    let pool = state.pool.read().await.clone();
+    let Some(catalog) = pool
+        .catalogs()
+        .iter()
+        .find(|c| c.account_id() == id)
+        .cloned()
+    else {
+        return err(StatusCode::NOT_FOUND, format!("账号 {id} 不在账号池中"));
+    };
+
+    let started = std::time::Instant::now();
+    let elapsed = |s: std::time::Instant| s.elapsed().as_millis() as u64;
+    let probe = async {
+        catalog.ensure_credentials(&state).await?;
+        catalog.probe().await
+    };
+    match tokio::time::timeout(std::time::Duration::from_secs(40), probe).await {
+        Ok(Ok(n)) => Json(json!({
+            "ok": true,
+            "model_count": n,
+            "elapsed_ms": elapsed(started),
+        }))
+        .into_response(),
+        Ok(Err(e)) => {
+            Json(json!({"ok": false, "error": e, "elapsed_ms": elapsed(started)})).into_response()
+        }
+        Err(_) => Json(json!({
+            "ok": false,
+            "error": "探测超时，上游没有在 40 秒内响应",
+            "elapsed_ms": elapsed(started),
+        }))
+        .into_response(),
+    }
 }
 
 #[derive(Deserialize)]
@@ -629,7 +817,11 @@ pub fn spawn_quota_refresher(state: WebState) {
 async fn refresh_all_quota(state: &WebState) -> usize {
     let cfg = state.config();
     let mut success = 0;
-    for account in cfg.accounts.iter().filter(|a| a.enabled) {
+    for account in cfg
+        .accounts
+        .iter()
+        .filter(|a| a.enabled && a.provider.is_codearts())
+    {
         // OAuth 账号的 AK/SK 在 auths/ 里，需要先解析出来
         let resolved = match resolve_account(&state.http, &cfg.env_dir, account).await {
             Ok(a) => a,
@@ -662,7 +854,7 @@ async fn refresh_all_quota(state: &WebState) -> usize {
     success
 }
 
-/// GET /api/quota —— 各账号额度（credit / token / 分套餐）。
+/// GET /api/quota —— 各 CodeArts 账号额度（credit / token / 分套餐）。
 pub async fn quota(State(state): State<WebState>) -> Response {
     // 缓存为空说明还没刷过，立即拉一次
     let empty = state.quota.read().await.is_empty();
@@ -673,7 +865,9 @@ pub async fn quota(State(state): State<WebState>) -> Response {
     let cfg = state.config();
     let cache = state.quota.read().await;
     let mut accounts = Vec::new();
-    for account in &cfg.accounts {
+    // 额度只对华为云 CodeArts 账号有意义；其它 provider 没有 credit 概念，
+    // 混进来只会在面板上显示成「获取失败」。
+    for account in cfg.accounts.iter().filter(|a| a.provider.is_codearts()) {
         match cache.get(&account.id) {
             Some(q) => {
                 let mut v = serde_json::to_value(q).unwrap_or_else(|_| json!({}));
@@ -827,7 +1021,7 @@ struct AccountCheckin {
     activities: Vec<crate::checkin::Activity>,
 }
 
-/// GET /api/checkin/status —— 各账号签到状态。
+/// GET /api/checkin/status —— 各 CodeArts 账号签到状态。
 pub async fn checkin_status(State(state): State<WebState>) -> Response {
     let cfg = state.config();
     let mut accounts = Vec::new();
@@ -835,7 +1029,13 @@ pub async fn checkin_status(State(state): State<WebState>) -> Response {
     let mut completed = 0;
     let mut all_ok = true;
 
-    for account in cfg.accounts.iter().filter(|a| a.enabled) {
+    // 签到走华为云 AK/SK，只作用于 CodeArts 账号；其它 provider 混进来只会
+    // 让面板永远停在「待签到 / 查询失败」，与后台定时签到的口径保持一致。
+    for account in cfg
+        .accounts
+        .iter()
+        .filter(|a| a.enabled && a.provider.is_codearts())
+    {
         let resolved = match resolve_account(&state.http, &cfg.env_dir, account).await {
             Ok(a) => a,
             Err(e) => {
@@ -904,7 +1104,11 @@ pub async fn checkin_status(State(state): State<WebState>) -> Response {
         "ok": all_ok,
         "claimed_today": any_claimed,
         "accounts": accounts,
-        "account_count": cfg.accounts.iter().filter(|a| a.enabled).count(),
+        "account_count": cfg
+            .accounts
+            .iter()
+            .filter(|a| a.enabled && a.provider.is_codearts())
+            .count(),
         "completed_count": completed,
         "query_error_count": accounts.iter().filter(|a| !a.ok).count(),
     }))
@@ -984,11 +1188,15 @@ async fn checkin_account(
     result
 }
 
-/// POST /api/checkin/run —— 对所有启用账号执行签到。
+/// POST /api/checkin/run —— 对所有启用的 CodeArts 账号执行签到。
 pub async fn run_checkin(State(state): State<WebState>) -> Response {
     let cfg = state.config();
     let mut accounts = Vec::new();
-    for account in cfg.accounts.iter().filter(|a| a.enabled) {
+    for account in cfg
+        .accounts
+        .iter()
+        .filter(|a| a.enabled && a.provider.is_codearts())
+    {
         accounts.push(checkin_account(&state, account, "manual").await);
     }
     let completed = accounts.iter().filter(|a| a.ok && a.claimed_today).count();
@@ -1016,7 +1224,11 @@ pub fn spawn_checkin_scheduler(state: WebState) {
         tokio::time::sleep(std::time::Duration::from_secs(15)).await;
         loop {
             let cfg = state.config();
-            for account in cfg.accounts.iter().filter(|a| a.enabled) {
+            for account in cfg
+                .accounts
+                .iter()
+                .filter(|a| a.enabled && a.provider.is_codearts())
+            {
                 let result = checkin_account(&state, account, "auto").await;
                 if !result.ok {
                     eprintln!("[checkin] account={} {}", result.account, result.message);
@@ -1050,6 +1262,11 @@ pub async fn save_oauth_identity(
             sk: String::new(),
             oauth: true,
             enabled: true,
+            provider: None,
+            token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            opts: Default::default(),
         });
         write_accounts(&path, &accounts)?;
     }
@@ -1060,6 +1277,97 @@ pub async fn save_oauth_identity(
 
     println!("[oauth] 账号已保存: {} ({})", identity.display_name(), id);
     Ok(())
+}
+
+/// 保存一个非 CodeArts provider 的 OAuth 登录结果（token + refresh_token + opts），
+/// 登记到 accounts.json 并重建账号池。返回账号 id。
+pub async fn save_provider_oauth(
+    state: &WebState,
+    provider: crate::providers::Provider,
+    site: &str,
+    cred: &crate::providers::login::Credential,
+) -> Result<String, String> {
+    let cfg = state.config();
+    let path = accounts_file_path(&cfg);
+    let mut accounts = read_accounts(&path)?;
+
+    // 账号 id：优先 user_id，其次 nickname，最后随机；同 provider 去重。
+    let base = if !cred.user_id.is_empty() {
+        cred.user_id.clone()
+    } else if !cred.nickname.is_empty() {
+        cred.nickname.clone()
+    } else {
+        format!("{}-{}", provider.prefix(), chrono::Utc::now().timestamp())
+    };
+    let slug: String = base
+        .chars()
+        .map(|c| {
+            if c.is_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let id = format!("{}-{}", provider.prefix(), slug);
+
+    let mut opts = cred.extra_opts.clone();
+    if !site.is_empty() {
+        opts.insert("site".to_string(), site.to_string());
+    }
+
+    // 已存在同 id：更新凭证（重新登录 = 刷新 token）。
+    if let Some(existing) = accounts.iter_mut().find(|a| a.id == id) {
+        existing.provider = Some(provider.as_str().to_string());
+        existing.token = Some(cred.token.clone());
+        existing.refresh_token = cred.refresh_token.clone();
+        existing.token_expires_at = cred.expires_at;
+        existing.opts = opts;
+        existing.enabled = true;
+    } else {
+        accounts.push(AccountRecord {
+            id: id.clone(),
+            ak: String::new(),
+            sk: String::new(),
+            oauth: true,
+            enabled: true,
+            provider: Some(provider.as_str().to_string()),
+            token: Some(cred.token.clone()),
+            refresh_token: cred.refresh_token.clone(),
+            token_expires_at: cred.expires_at,
+            opts,
+        });
+    }
+
+    write_accounts(&path, &accounts)?;
+    state.reload_config()?;
+    let _ = rebuild_pool(state).await;
+    println!(
+        "[oauth] {} 账号已保存: {} ({id})",
+        provider.as_str(),
+        cred.nickname
+    );
+    Ok(id)
+}
+
+/// 把刷新后的 provider token 写回 accounts.json（供自动续期使用）。
+pub fn persist_provider_token(
+    path: &PathBuf,
+    account_id: &str,
+    token: &str,
+    refresh_token: Option<&str>,
+    expires_at: i64,
+) -> Result<(), String> {
+    let mut accounts = read_accounts(path)?;
+    let Some(record) = accounts.iter_mut().find(|a| a.id == account_id) else {
+        return Err(format!("账号 {account_id} 不在 accounts.json 中"));
+    };
+    record.token = Some(token.to_string());
+    if let Some(rt) = refresh_token {
+        record.refresh_token = Some(rt.to_string());
+    }
+    record.token_expires_at = expires_at;
+    write_accounts(path, &accounts)
 }
 
 /// POST /api/oauth/logout —— 移除某个 OAuth 账号。

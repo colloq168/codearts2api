@@ -1,5 +1,5 @@
 {
-  "_comment": "复制为 accounts.json 并填入真实密钥。该文件已被 .gitignore 排除，请勿提交。",
+  "_comment": "复制为 accounts.json 并填入真实密钥/token。该文件已被 .gitignore 排除，请勿提交。provider 省略即 codearts。",
   "accounts": [
     {
       "id": "main",
@@ -11,6 +11,29 @@
       "id": "backup",
       "ak": "第二个账号的AccessKey",
       "sk": "第二个账号的SecretKey",
+      "enabled": true
+    },
+    {
+      "_comment": "WorkBuddy / CodeBuddy：site=domestic(默认) 或 intl；token 是登录后的 access token",
+      "id": "wb-1",
+      "provider": "workbuddy",
+      "token": "WorkBuddy访问令牌",
+      "enabled": true,
+      "opts": { "site": "domestic" }
+    },
+    {
+      "_comment": "Trae：site=cn(默认) 或 intl；token 是 x-ide-token/access token",
+      "id": "trae-1",
+      "provider": "trae",
+      "token": "Trae访问令牌",
+      "enabled": true,
+      "opts": { "site": "cn" }
+    },
+    {
+      "_comment": "商汤小浣熊：token 是网页会话 JWT（DevTools 复制 Authorization: Bearer 后面那段）",
+      "id": "raccoon-1",
+      "provider": "raccoon",
+      "token": "小浣熊会话JWT",
       "enabled": true
     }
   ]

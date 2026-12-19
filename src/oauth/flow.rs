@@ -54,9 +54,56 @@ fn open_browser(url: &str) -> bool {
 }
 
 /// POST /api/oauth/start —— 创建登录会话，返回授权链接。
-pub async fn start(State(state): State<WebState>) -> Response {
-    let port = state.config().port;
+///
+/// 请求体可选 `{ "provider": "codearts|workbuddy|trae|raccoon", "site": "..." }`。
+/// 缺省为 CodeArts（保持原行为）。非 CodeArts 走 `providers::login`。
+pub async fn start(State(state): State<WebState>, body: Bytes) -> Response {
+    #[derive(Deserialize, Default)]
+    struct Req {
+        #[serde(default)]
+        provider: Option<String>,
+        #[serde(default)]
+        site: Option<String>,
+    }
+    let req: Req = serde_json::from_slice(&body).unwrap_or_default();
+    let provider = req
+        .provider
+        .as_deref()
+        .and_then(crate::providers::Provider::parse)
+        .unwrap_or(crate::providers::Provider::CodeArts);
 
+    if !provider.is_codearts() {
+        let cfg = state.config();
+        let host = if cfg.host == "0.0.0.0" {
+            "127.0.0.1"
+        } else {
+            cfg.host.as_str()
+        };
+        let callback_base = format!("http://{host}:{}", cfg.port);
+        let site = req
+            .site
+            .clone()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| provider.default_site().to_string());
+        return match crate::providers::login::start(&state.http, provider, &site, &callback_base)
+            .await
+        {
+            Ok(info) => Json(json!({
+                "ok": true,
+                "session_id": info.session_id,
+                "auth_url": info.auth_url,
+                "opened": info.opened,
+                "flow": info.flow.as_str(),
+                "provider": provider.as_str(),
+                "site": site,
+            }))
+            .into_response(),
+            Err(e) => (StatusCode::BAD_REQUEST, Json(json!({ "error": e }))).into_response(),
+        };
+    }
+
+    // ── CodeArts（原有逻辑） ──────────────────────────────
+    let port = state.config().port;
     let ticket_id = random_id();
     let secret = random_id();
     let (verifier, challenge) = oauth::pkce();
@@ -91,6 +138,8 @@ pub async fn start(State(state): State<WebState>) -> Response {
         "session_id": session_id,
         "auth_url": auth_url,
         "opened": opened,
+        "flow": "poll",
+        "provider": "codearts",
     }))
     .into_response()
 }
@@ -138,10 +187,13 @@ pub async fn callback(State(state): State<WebState>, Query(p): Query<CallbackPar
     // 第二阶段：有 code，找到对应会话完成换取
     match complete_with_code(&state, &ticket_id, &code).await {
         Ok(name) => Html(format!(
-            "<h3>登录成功，可以关闭此页面。</h3><p>账号：{name}</p>"
+            "<h3>登录成功，可以关闭此页面。</h3><p>账号：{name}</p><p><a href=\"/#accounts\">返回控制台</a></p>"
         ))
         .into_response(),
-        Err(e) => Html(format!("<h3>登录失败</h3><p>{e}</p>")).into_response(),
+        Err(e) => Html(format!(
+            "<h3>登录失败</h3><p>{e}</p><p><a href=\"/#accounts\">返回控制台</a></p>"
+        ))
+        .into_response(),
     }
 }
 
@@ -213,11 +265,8 @@ pub async fn poll(State(state): State<WebState>, body: Bytes) -> Response {
     };
 
     let Some(info) = sessions().info(&req.session_id).await else {
-        return (
-            StatusCode::NOT_FOUND,
-            Json(json!({ "error": "登录会话不存在或已过期，请重新发起登录" })),
-        )
-            .into_response();
+        // 不是 CodeArts 会话：可能是 provider 登录会话，先问 providers::login。
+        return poll_provider(State(state), req.session_id).await;
     };
 
     if let Some(err) = info.error {
@@ -250,4 +299,137 @@ pub async fn poll(State(state): State<WebState>, body: Bytes) -> Response {
     }
 
     Json(json!({ "status": "pending" })).into_response()
+}
+
+/// 轮询一个 provider（WorkBuddy/Trae/Raccoon）登录会话。
+async fn poll_provider(State(state): State<WebState>, session_id: String) -> Response {
+    match crate::providers::login::poll(&state.http, &session_id).await {
+        crate::providers::login::PollStatus::Pending => {
+            Json(json!({ "status": "pending" })).into_response()
+        }
+        crate::providers::login::PollStatus::Error(e) => {
+            Json(json!({ "status": "error", "error": e })).into_response()
+        }
+        crate::providers::login::PollStatus::Done(cred) => {
+            // poll 轨道（WorkBuddy）在这一步落盘；callback 轨道在回调里已落盘。
+            let provider = crate::providers::login::session_provider(&session_id)
+                .unwrap_or(crate::providers::Provider::WorkBuddy);
+            if !crate::providers::login::session_saved(&session_id) {
+                let site = crate::providers::login::session_site(&session_id)
+                    .unwrap_or_else(|| "domestic".to_string());
+                if let Err(e) =
+                    crate::admin::save_provider_oauth(&state, provider, &site, &cred).await
+                {
+                    return Json(
+                        json!({ "status": "error", "error": format!("保存账号失败: {e}") }),
+                    )
+                    .into_response();
+                }
+                crate::providers::login::mark_saved(&session_id);
+            }
+            Json(json!({ "status": "done", "user_name": cred.nickname })).into_response()
+        }
+    }
+}
+
+/// GET /oauth/callback/provider —— WorkBuddy 之外的 provider 回调（Raccoon / Trae）。
+///
+/// 浏览器完成授权后会跳到本机这个地址，带上 `code`(Raccoon) 或
+/// `refreshToken`/`userInfo`(Trae) 等查询参数；本 handler 完成换票并落盘。
+pub async fn provider_callback(
+    State(state): State<WebState>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    match crate::providers::login::complete_callback(&state.http, &params).await {
+        Ok((provider, _name, cred)) => {
+            let session_id = params
+                .get("state")
+                .or_else(|| params.get("loginTraceID"))
+                .or_else(|| params.get("login_trace_id"))
+                .cloned()
+                .unwrap_or_default();
+            let site = crate::providers::login::session_site(&session_id)
+                .unwrap_or_else(|| provider.default_site().to_string());
+            let name = cred.nickname.clone();
+            match crate::admin::save_provider_oauth(&state, provider, &site, &cred).await {
+                Ok(id) => {
+                    crate::providers::login::mark_saved(&session_id);
+                    println!(
+                        "[oauth] {} 登录成功（回调）: {name} ({id})",
+                        provider.as_str()
+                    );
+                    Html(format!(
+                        "<h3>登录成功，可以关闭此页面。</h3><p>账号：{name}</p><p><a href=\"/#accounts\">返回控制台</a></p>"
+                    ))
+                    .into_response()
+                }
+                Err(e) => Html(format!(
+                    "<h3>保存账号失败</h3><p>{e}</p><p><a href=\"/#accounts\">返回控制台</a></p>"
+                ))
+                .into_response(),
+            }
+        }
+        Err(e) => Html(format!(
+            "<h3>登录失败</h3><p>{e}</p><p><a href=\"/#accounts\">返回控制台</a></p>"
+        ))
+        .into_response(),
+    }
+}
+
+/// POST /api/oauth/callback —— 手动粘贴回调链接完成 provider 登录取（远程/LAN 场景）。
+pub async fn provider_callback_manual(State(state): State<WebState>, body: Bytes) -> Response {
+    #[derive(Deserialize)]
+    struct Req {
+        #[serde(default)]
+        callback_url: String,
+    }
+    let req: Req = match serde_json::from_slice(&body) {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(json!({ "error": format!("参数错误: {e}") })),
+            )
+                .into_response()
+        }
+    };
+    let params = parse_callback_query(&req.callback_url);
+    if params.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(json!({ "error": "无法从回调链接解析出参数，请粘贴完整回调地址" })),
+        )
+            .into_response();
+    }
+    match crate::providers::login::complete_callback(&state.http, &params).await {
+        Ok((provider, _name, cred)) => {
+            let session_id = params
+                .get("state")
+                .or_else(|| params.get("loginTraceID"))
+                .or_else(|| params.get("login_trace_id"))
+                .cloned()
+                .unwrap_or_default();
+            let site = crate::providers::login::session_site(&session_id)
+                .unwrap_or_else(|| provider.default_site().to_string());
+            let name = cred.nickname.clone();
+            match crate::admin::save_provider_oauth(&state, provider, &site, &cred).await {
+                Ok(id) => {
+                    crate::providers::login::mark_saved(&session_id);
+                    Json(json!({ "status": "done", "user_name": name, "id": id })).into_response()
+                }
+                Err(e) => Json(json!({ "status": "error", "error": format!("保存账号失败: {e}") }))
+                    .into_response(),
+            }
+        }
+        Err(e) => Json(json!({ "status": "error", "error": e })).into_response(),
+    }
+}
+
+fn parse_callback_query(raw: &str) -> std::collections::HashMap<String, String> {
+    let query = raw.split_once('?').map(|(_, q)| q).unwrap_or(raw);
+    let mut out = std::collections::HashMap::new();
+    for (k, v) in url::form_urlencoded::parse(query.as_bytes()) {
+        out.insert(k.into_owned(), v.into_owned());
+    }
+    out
 }

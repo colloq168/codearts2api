@@ -140,7 +140,7 @@ fn builtin_model_values(value: &Value) -> Vec<&Value> {
 }
 
 impl ModelInfo {
-    fn new(id: String, channel: &str) -> Self {
+    pub(crate) fn new(id: String, channel: &str) -> Self {
         let supports_images = native_vision(&id);
         Self {
             name: Some(id.clone()),
@@ -160,7 +160,7 @@ impl ModelInfo {
             "id": self.id,
             "object": "model",
             "created": 0,
-            "owned_by": "codearts",
+            "owned_by": self.owned_by.clone(),
             "name": self.name.clone().unwrap_or_else(|| self.id.clone()),
             "description": self.description.clone().unwrap_or_default(),
             "supports_images": self.supports_images,
@@ -204,6 +204,9 @@ struct CatalogState {
 pub struct Catalog {
     /// 稳定的账号 id，与凭证解耦（凭证会被续期替换）。
     id: String,
+    /// 该账号所属上游 provider。CodeArts 走原生签名/目录同步；其余走
+    /// `providers` 里的适配器。
+    provider: crate::providers::Provider,
     /// 当前生效的账号凭证。OAuth 账号会在续期后整体替换。
     account: tokio::sync::RwLock<Account>,
     inner: Arc<tokio::sync::RwLock<CatalogState>>,
@@ -223,17 +226,22 @@ impl Catalog {
         benefit_fallback: bool,
         http: reqwest::Client,
     ) -> Self {
+        let provider = account.provider;
+        // 非 CodeArts provider 用适配器动态拉目录，不预置 CodeArts 兜底模型。
         let mut models = BTreeMap::new();
-        for id in FALLBACK_AGENT_MODELS {
-            models.insert(id.to_string(), ModelInfo::new(id.to_string(), "agent"));
-        }
-        if benefit_fallback {
-            for id in BENEFIT_MODELS {
-                models.insert(id.to_string(), ModelInfo::new(id.to_string(), "benefit"));
+        if provider.is_codearts() {
+            for id in FALLBACK_AGENT_MODELS {
+                models.insert(id.to_string(), ModelInfo::new(id.to_string(), "agent"));
+            }
+            if benefit_fallback {
+                for id in BENEFIT_MODELS {
+                    models.insert(id.to_string(), ModelInfo::new(id.to_string(), "benefit"));
+                }
             }
         }
         Self {
             id: account.id.clone(),
+            provider,
             account: tokio::sync::RwLock::new(account),
             inner: Arc::new(tokio::sync::RwLock::new(CatalogState {
                 models,
@@ -245,6 +253,11 @@ impl Catalog {
             last_refresh_creds: std::sync::Mutex::new(None),
             refresh_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    /// 该账号所属的 provider。
+    pub fn provider(&self) -> crate::providers::Provider {
+        self.provider
     }
 
     /// 当前凭证的快照。
@@ -262,6 +275,10 @@ impl Catalog {
     /// 只有一个会真的去换 token，其余直接复用结果。
     pub async fn ensure_credentials(&self, state: &crate::web::WebState) -> Result<(), String> {
         let current = self.account().await;
+        // 非 CodeArts provider：token 型，按到期时间自动用 refresh_token 续期。
+        if !current.provider.is_codearts() {
+            return self.ensure_provider_token(state).await;
+        }
         if !current.is_oauth() {
             return Ok(());
         }
@@ -306,6 +323,69 @@ impl Catalog {
 
     pub fn account_id(&self) -> &str {
         &self.id
+    }
+
+    /// 非 CodeArts provider：用 refresh_token 自动续期 access token。
+    ///
+    /// 剩余有效期 > 2 分钟就不折腾；续期后替换内存凭证并写回 accounts.json，
+    /// 保证重启后仍是有效 token。60 秒节流避免并发请求重复续期。
+    async fn ensure_provider_token(&self, state: &crate::web::WebState) -> Result<(), String> {
+        let current = self.account().await;
+        let now = chrono::Utc::now().timestamp();
+        // 到期时间未知（0）时不做定时续期，交给上游失败再报错。
+        if current.token_expires_at > 0 && current.token_expires_at - now > 120 {
+            return Ok(());
+        }
+        let Some(refresh) = current.refresh_token.clone().filter(|r| !r.is_empty()) else {
+            return Ok(()); // 无 refresh_token，无法续期
+        };
+        {
+            let guard = self
+                .last_refresh_creds
+                .lock()
+                .map_err(|_| "凭证锁中毒".to_string())?;
+            if let Some(t) = *guard {
+                if t.elapsed() < Duration::from_secs(60) {
+                    return Ok(());
+                }
+            }
+        }
+        let site = current.opt_str("site").unwrap_or("").to_string();
+        let fresh = crate::providers::login::refresh(
+            &self.http,
+            current.provider,
+            &site,
+            current.token.as_deref().unwrap_or(""),
+            &refresh,
+            &current.opts,
+        )
+        .await?;
+        {
+            let mut acct = self.account.write().await;
+            acct.token = Some(fresh.token.clone());
+            if let Some(rt) = fresh.refresh_token.clone() {
+                acct.refresh_token = Some(rt);
+            }
+            acct.token_expires_at = fresh.expires_at;
+        }
+        // 写回 accounts.json（尽力而为；失败只影响重启后的持久性）
+        let path = crate::admin::accounts_file_path(&state.config());
+        let _ = crate::admin::persist_provider_token(
+            &path,
+            &self.id,
+            &fresh.token,
+            fresh.refresh_token.as_deref(),
+            fresh.expires_at,
+        );
+        if let Ok(mut guard) = self.last_refresh_creds.lock() {
+            *guard = Some(std::time::Instant::now());
+        }
+        println!(
+            "[{}] {} token 已自动续期",
+            self.id,
+            current.provider.as_str()
+        );
+        Ok(())
     }
 
     pub fn masked_ak(&self) -> String {
@@ -538,13 +618,120 @@ impl Catalog {
             .collect()
     }
 
+    /// 非 CodeArts provider：调用适配器拉取模型目录。
+    async fn refresh_provider_locked(&self) -> bool {
+        let Some(adapter) = self.provider.adapter() else {
+            return false;
+        };
+        let account = self.account().await;
+        let env_dir = std::path::PathBuf::new();
+        let ctx = crate::providers::AccountContext {
+            http: &self.http,
+            account: &account,
+            env_dir: &env_dir,
+            default_system: None,
+        };
+        match adapter.list_models(ctx).await {
+            Ok(models) => {
+                if models.is_empty() {
+                    // 拉不到模型时保留既有快照（可能来自缓存），不覆盖。
+                    self.inner.write().await.last_refresh = Some(std::time::Instant::now());
+                    eprintln!(
+                        "[{}] provider {} 模型目录为空",
+                        self.id,
+                        self.provider.as_str()
+                    );
+                    return false;
+                }
+                {
+                    let mut state = self.inner.write().await;
+                    state.models = models.iter().cloned().map(|m| (m.id.clone(), m)).collect();
+                    state.last_refresh = Some(std::time::Instant::now());
+                }
+                self.save_cache(&models).await;
+                println!(
+                    "[{}] 已同步 {} 个 {} 模型: {}",
+                    self.id,
+                    models.len(),
+                    self.provider.as_str(),
+                    models
+                        .iter()
+                        .map(|m| m.id.clone())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                );
+                true
+            }
+            Err(e) => {
+                eprintln!(
+                    "[{}] {} 模型目录同步失败: {}",
+                    self.id,
+                    self.provider.as_str(),
+                    e.message
+                );
+                false
+            }
+        }
+    }
+
     /// 从 AgentCenter 同步真实模型列表。成功返回 true。
     pub async fn refresh(&self) -> bool {
         let _guard = self.refresh_lock.lock().await;
         self.refresh_locked().await
     }
 
+    /// 连通性探测：用当前凭证向上游拉一次目录，返回模型数量或可读错误。
+    ///
+    /// 与 [`Catalog::refresh`] 不同，这里不覆盖已有目录、不写缓存，只回答
+    /// 「这份凭证现在还能不能用」，供面板的「检测」按钮使用。
+    pub async fn probe(&self) -> Result<usize, String> {
+        if let Some(adapter) = self.provider.adapter() {
+            let account = self.account().await;
+            let env_dir = std::path::PathBuf::new();
+            let ctx = crate::providers::AccountContext {
+                http: &self.http,
+                account: &account,
+                env_dir: &env_dir,
+                default_system: None,
+            };
+            return match adapter.list_models(ctx).await {
+                Ok(models) if !models.is_empty() => Ok(models.len()),
+                Ok(_) => Err("上游返回的模型目录为空".to_string()),
+                Err(e) => Err(e.message),
+            };
+        }
+
+        let extra = [
+            ("agent-type", "AgentCenter"),
+            ("x-language", "zh-cn"),
+            ("accept", "application/json"),
+        ];
+        let (status, text) = self
+            .signed_send("GET", AGENT_LIST_URL, b"", &extra)
+            .await
+            .map_err(|e| format!("请求失败: {e}"))?;
+        if status != 200 {
+            return Err(format!(
+                "上游返回 HTTP {status}: {}",
+                text.chars().take(160).collect::<String>()
+            ));
+        }
+        let value: Value =
+            serde_json::from_str(&text).map_err(|_| "响应不是合法 JSON".to_string())?;
+        let agents = value
+            .get("agents")
+            .and_then(|v| v.as_array())
+            .ok_or_else(|| "响应缺少 agents 列表".to_string())?;
+        if agents.is_empty() {
+            return Err("上游返回的模型目录为空".to_string());
+        }
+        Ok(agents.len())
+    }
+
     async fn refresh_locked(&self) -> bool {
+        if !self.provider.is_codearts() {
+            return self.refresh_provider_locked().await;
+        }
         let extra = [
             ("agent-type", "AgentCenter"),
             ("x-language", "zh-cn"),
@@ -780,6 +967,33 @@ impl Pool {
         let mut catalogs = Vec::new();
         let mut placeholders = Vec::new();
         for account in cfg.accounts.iter().filter(|a| a.enabled) {
+            // 非 CodeArts provider：直接用 token 建目录，不做 AK/SK 占位符判定。
+            if !account.provider.is_codearts() {
+                if account.token.as_deref().unwrap_or("").is_empty() {
+                    eprintln!(
+                        "[pool] 跳过 {} 账号 {}：缺少 token",
+                        account.provider.as_str(),
+                        account.id
+                    );
+                    continue;
+                }
+                let catalog = Arc::new(Catalog::new(
+                    account.clone(),
+                    &cfg.cache_path_for(account),
+                    cfg.benefit_fallback,
+                    http.clone(),
+                ));
+                if wait_for_refresh {
+                    if !catalog.refresh().await {
+                        catalog.load_cache().await;
+                    }
+                } else {
+                    catalog.load_cache().await;
+                    catalog.ensure_fresh();
+                }
+                catalogs.push(catalog);
+                continue;
+            }
             if account.looks_like_placeholder() {
                 // 汇总到最后的错误里统一提示，这里只登记，不重复刷屏。
                 placeholders.push(account.id.clone());
@@ -839,11 +1053,18 @@ impl Pool {
         }
     }
 
-    /// 合并所有账号的模型，同 id 取第一个账号的元数据（信息更完整者优先）。
+    /// 合并所有账号的模型，同 provider+id 取第一个账号的元数据（信息更完整者优先）。
+    ///
+    /// 对外模型 id 按 provider 加前缀（`wb/…` / `trae/…` / `raccoon/…`），
+    /// CodeArts 模型不加前缀。这样不同上游的同名模型不会互相覆盖。
     pub async fn merged_models(&self) -> Vec<ModelInfo> {
         let mut merged: BTreeMap<String, ModelInfo> = BTreeMap::new();
         for catalog in &self.catalogs {
+            let provider = catalog.provider();
             for model in catalog.models().await {
+                let mut model = model;
+                model.id = provider.qualify(&model.id);
+                model.owned_by = provider.as_str().to_string();
                 match merged.get(&model.id) {
                     Some(existing) => {
                         let mut better = existing.clone();
@@ -876,11 +1097,15 @@ impl Pool {
         models
     }
 
-    /// 该模型在哪些账号上可用（保持配置顺序，用于故障切换）。
+    /// 对外模型 id（带 provider 前缀）在哪些账号上可用（保持配置顺序）。
     pub async fn accounts_for(&self, model_id: &str) -> Vec<Arc<Catalog>> {
+        let (provider, bare) = crate::providers::Provider::from_model(model_id);
         let mut out = Vec::new();
         for catalog in &self.catalogs {
-            if catalog.contains(model_id).await {
+            if catalog.provider() != provider {
+                continue;
+            }
+            if catalog.contains(&bare).await {
                 out.push(catalog.clone());
             }
         }
@@ -907,9 +1132,11 @@ impl Pool {
         }
     }
 
+    /// 对外模型 id（带前缀）是否存在。
     pub async fn contains(&self, model_id: &str) -> bool {
+        let (provider, bare) = crate::providers::Provider::from_model(model_id);
         for catalog in &self.catalogs {
-            if catalog.contains(model_id).await {
+            if catalog.provider() == provider && catalog.contains(&bare).await {
                 return true;
             }
         }
@@ -918,8 +1145,12 @@ impl Pool {
 
     /// 模型的输出上限：取第一个可用账号的元数据，缺失则由调用方兜底。
     pub async fn max_tokens_of(&self, model_id: &str) -> Option<i64> {
+        let (provider, bare) = crate::providers::Provider::from_model(model_id);
         for catalog in &self.catalogs {
-            if let Some(info) = catalog.model(model_id).await {
+            if catalog.provider() != provider {
+                continue;
+            }
+            if let Some(info) = catalog.model(&bare).await {
                 if let Some(v) = info.max_tokens {
                     return Some(v);
                 }
@@ -944,7 +1175,7 @@ impl Pool {
     pub async fn first_model(&self) -> Option<String> {
         for catalog in &self.catalogs {
             if let Some(id) = catalog.models().await.first().map(|m| m.id.clone()) {
-                return Some(id);
+                return Some(catalog.provider().qualify(&id));
             }
         }
         None
@@ -1015,6 +1246,53 @@ mod tests {
     fn parses_builtin_model_shapes() {
         let value = json!({"builtinModels": [{"model_id": "kimi-k2.6-vl"}]});
         assert_eq!(builtin_model_values(&value).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn pool_merges_and_routes_by_provider_prefix() {
+        // CodeArts 账号预置兜底模型；WorkBuddy 账号直接用缓存目录。
+        let ca = Arc::new(Catalog::new(
+            Account::manual("ca".into(), "ak".into(), "sk".into(), true),
+            &std::env::temp_dir().join(format!("ca-{}", rand::random::<u64>())),
+            false,
+            reqwest::Client::new(),
+        ));
+        let wb = Arc::new(Catalog::new(
+            Account::provider("wb".into(), crate::providers::Provider::WorkBuddy),
+            &std::env::temp_dir().join(format!("wb-{}", rand::random::<u64>())),
+            false,
+            reqwest::Client::new(),
+        ));
+        // 给 WorkBuddy 目录塞一个和 CodeArts 同名的模型，验证不串号。
+        {
+            let mut state = wb.inner.write().await;
+            state.models.insert(
+                "glm-x".to_string(),
+                ModelInfo::new("glm-x".to_string(), "workbuddy"),
+            );
+        }
+        let pool = Pool::new(vec![ca, wb]);
+
+        // CodeArts 模型无前缀，WorkBuddy 模型带 wb/ 前缀。
+        assert!(pool.contains("openpangu-2.0-pro").await);
+        assert!(pool.contains("wb/glm-x").await);
+        assert!(!pool.contains("glm-x").await); // 裸名不应命中 WorkBuddy
+
+        // 路由：CodeArts 模型只落到 CodeArts 账号，wb/ 只落到 WorkBuddy 账号。
+        let ca_only = pool.accounts_for("openpangu-2.0-pro").await;
+        assert_eq!(ca_only.len(), 1);
+        assert_eq!(ca_only[0].provider(), crate::providers::Provider::CodeArts);
+        let wb_only = pool.accounts_for("wb/glm-x").await;
+        assert_eq!(wb_only.len(), 1);
+        assert_eq!(wb_only[0].provider(), crate::providers::Provider::WorkBuddy);
+
+        let merged = pool.merged_models().await;
+        let ids: Vec<&str> = merged.iter().map(|m| m.id.as_str()).collect();
+        assert!(ids.contains(&"wb/glm-x"));
+        assert_eq!(
+            merged.iter().find(|m| m.id == "wb/glm-x").unwrap().owned_by,
+            "workbuddy"
+        );
     }
 
     #[tokio::test]

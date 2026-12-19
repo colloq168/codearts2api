@@ -22,13 +22,13 @@ codearts2api.exe serve
 
 或双击 `start.bat`（没有 `.env` 会自动建一个）。默认监听 `127.0.0.1:8787`。
 
-启动后浏览器打开 http://127.0.0.1:8787/ ，进「账号」页点「登录华为云」，扫码或手机号登录一次即可。登录凭证存 `auths/` 并自动续期。
+启动后浏览器打开 http://127.0.0.1:8787/ ，进「账号」页，在「华为云 CodeArts」分区点「登录」，扫码或手机号登录一次即可。登录凭证存 `auths/` 并自动续期。
 
 ## 配置
 
 账号有两种来源，任选其一；也可以都不配，走上面的 WebUI 登录。
 
-**OAuth 登录（推荐）**：在面板「账号」页点「登录华为云」，不用手填密钥。
+**OAuth 登录（推荐）**：在面板「账号」页的「华为云 CodeArts」分区点「登录」，不用手填密钥。
 
 **手动 AK/SK**：根目录建个 `.env`：
 
@@ -50,6 +50,23 @@ codearts2api.exe serve
 
 或双击 `start.bat`。默认监听 `127.0.0.1:8787`。
 
+## 控制台
+
+浏览器打开 http://127.0.0.1:8787/ 。每个页面都按提供商分区，页头的筛选条可以只看某一家：
+
+| 页面 | 内容 |
+|---|---|
+| 概览 | 代理端点、账号 / 模型 / 并发 / 24 小时用量；每家上游一张卡片，下面是账号池的选号顺序和最近请求 |
+| 账号 | 选号策略；按提供商分区管理账号：登录（OAuth）、添加 AK/SK 或 token、检测连通性、启停、编辑、删除、按提供商同步模型 |
+| 模型 | 合并去重后的模型，按提供商分区；测试面板可选模型发真实请求，查看回复、思维链和 token 用量 |
+| 用量 | 1 小时 / 24 小时 / 7 天 / 30 天的请求、tokens、耗时、成功率；堆叠柱状图按提供商着色；明细可按模型、账号或最近请求查看 |
+| 额度与签到 | 华为云 CodeArts 的 credit 余额、套餐进度和每日签到（其它提供商按 token 计费，不在这里） |
+| 客户端接入 | Base URL、API Key、curl / Python / 环境变量示例，以及局域网访问设置 |
+
+- 地址栏用 `#overview`、`#accounts`、`#models`、`#usage`、`#huawei`、`#connect` 直达页面，加上 `?p=<provider>` 只看某家上游；旧的 `#quota`、`#checkin` 仍然可用。
+- 「检测」会拿该账号向上游真实拉一次模型目录，用来确认凭证是否还有效。
+- 深色 / 浅色主题在右上角切换，选择会记住。
+
 ## 客户端接入
 
 ```
@@ -62,6 +79,69 @@ API Key:  codearts    （随便填个非空的就行）
 - OpenAI Chat Completions：`POST /v1/chat/completions`
 - OpenAI Responses（Codex）：`POST /v1/responses`
 - Anthropic Messages（Claude Code）：`POST /v1/messages`
+
+## 多上游 provider（WorkBuddy / Trae / 小浣熊）
+
+除华为云 CodeArts 外，同一个进程还能接入另外三家上游，并把它们的模型合并进
+同一个 `/v1`：
+
+| provider | 上游 | 模型前缀 | 鉴权 |
+|---|---|---|---|
+| CodeArts（默认） | 华为云 CodeArts | 无前缀 | AK/SK 或 OAuth 登录 |
+| `workbuddy` | WorkBuddy / CodeBuddy（腾讯） | `wb/…` | `token` + `site`（domestic/intl） |
+| `trae` | Trae（国内版/国际版） | `trae/…` | `token` + `site`（cn/intl） |
+| `raccoon` | 商汤小浣熊（xiaohuanxiong.com） | `raccoon/…` | 网页会话 JWT |
+
+模型名带前缀用于路由，CodeArts 模型保持**无前缀**，所以既有客户端完全不用改。
+例如 `/v1/models` 会同时列出 `deepseek-v4.1-flash`（CodeArts）与
+`wb/glm-4.6`、`trae/deepseek-v4.1-flash`、`raccoon/sn-glm-5-3`。
+
+在 `accounts.json` 里逐账号配置（推荐，参考 `accounts.example.json`），**或在控制台「账号」页对应提供商的分区里点「添加 Token」，在弹窗里选好来源和站点后粘贴 token**：
+
+```json
+{
+  "accounts": [
+    { "id": "wb-1", "provider": "workbuddy", "token": "…", "opts": { "site": "domestic" } },
+    { "id": "trae-1", "provider": "trae", "token": "…", "opts": { "site": "cn" } },
+    { "id": "raccoon-1", "provider": "raccoon", "token": "…" }
+  ]
+}
+```
+
+或用环境变量批量追加（token 逗号分隔，见 `.env.example`）：
+
+```ini
+CODEARTS_WORKBUDDY_TOKENS=token1,token2
+CODEARTS_TRAE_TOKENS=token1,token2
+CODEARTS_RACCOON_TOKENS=token1,token2
+```
+
+- **token 获取**：可在控制台「账号」页对应提供商的分区里选好站点后点「登录」，走 OAuth 自动获取并写入
+  （见下）。也可手动从浏览器 DevTools 的请求头 `Authorization: Bearer …`
+  （Trae 另有 `x-ide-token`）或客户端本地凭证里复制后填入。
+- **路由与容错**：请求按模型前缀自动落到对应 provider 的账号池；同一 provider
+  多账号时沿用与 CodeArts 一致的选号 / 会话钉号 / 故障切换策略。
+
+### OAuth 登录（推荐）
+
+控制台「账号」页每个提供商的分区都有自己的「登录」按钮（华为云 / WorkBuddy / Trae / 小浣熊）：
+
+- **华为云 CodeArts**：扫码/手机号登录，凭证存 `auths/` 并自动续期。
+- **WorkBuddy / CodeBuddy**：打开授权页，登录后本页**自动轮询完成**，无需回调。
+- **Trae / 小浣熊**：打开授权页，登录完成后浏览器会跳回本机回调地址自动落库；
+  若是局域网/远程访问（浏览器回不到本机），把地址栏的**完整回调链接**粘贴到
+  面板的「回调链接」框里点「完成登录」即可。
+- 登录成功后 token / refresh_token / 到期时间写入 `accounts.json`，并在到期前
+  **自动用 refresh_token 续期**（与 CodeArts 的 STS 续期互不影响）。
+- **协议翻译**：WorkBuddy / 小浣熊是 OpenAI 形状的 SSE，直接透传；Trae 是自研
+  `llm_raw_chat` 事件流（`output / token_usage / done / error`），由适配层翻译成
+  OpenAI chunk，因此三种对外协议（Chat / Responses / Anthropic）对它们同样可用。
+- CodeArts 专属的后台任务（自动签到、额度轮询）只作用于 CodeArts 账号，不影响其它
+  provider。
+
+> 反代协议事实源：WorkBuddy 参考
+> [wnddd839/buddy-proxy](https://github.com/wnddd839/buddy-proxy)（BSD-3），
+> Trae 参考 trae2api-hub，小浣熊参考 raccoon2api-hub / Coding2API。
 
 ## 常用命令
 
@@ -77,7 +157,7 @@ codearts2api.exe benefit claim   手动签到领额度
 ## 一些值得知道的事
 
 - 多账号时模型列表自动合并去重，请求按顺序故障切换。
-- 多账号选号默认「负载均衡」：新会话落到在途最少的账号，负载相同时按最久未用轮转，不会把第一个号打死。可选余额优先 / 严格轮转，见下面的环境变量。
+- 多账号选号默认「负载均衡」：新会话落到在途最少的账号，负载相同时按最久未用轮转，不会把第一个号打死。可选余额优先 / 严格轮转，在面板「账号 → 选号策略」切换，或见下面的环境变量。
 - 模型目录优先读取缓存，过期后后台单飞刷新，不阻塞聊天首字。
 - 同一对话会固定路由到同一账号（prompt cache 是账号级的）；钉住的号不健康时，故障切换会接手并把钉号改过去。
 - 支持模型原生识图：图片直接内嵌发送，不再绕网页附件会话；纯文本模型收到图片会自动回退视觉模型（`CODEARTS_VISION_MODEL`，设为 `off` 可关闭）。
@@ -104,7 +184,7 @@ codearts2api.exe benefit claim   手动签到领额度
 | `CODEARTS_SANITIZE` | 开 | 设为 `0` / `off` 关闭提示词清洗 |
 | `CODEARTS_SANITIZE_RULES` | `sanitize.json` | 自定义规则文件路径（不存在则用内置规则） |
 
-`CODEARTS_ROTATION` 也可以在面板「账号 → 轮换策略」直接切换，会写进
+`CODEARTS_ROTATION` 也可以在面板「账号 → 选号策略」直接切换，会写进
 `rotation.json`（优先于 `.env`）并即时生效，不用重启。
 
 ### 局域网访问
@@ -170,6 +250,25 @@ Main branch (you will usually use this for PRs): master
 - 同一账号的多个每日签到活动全部自动领取；手动与后台签到互斥，按账号持久化结果，使用稳定幂等键。
 - 面板可开启受保护的局域网访问，独立 API Key 与管理密码，适配手机登录与退出。
 - 新增匿名会话用量标识、限流错误分类及本地滚动运行日志；加入 Windows CI 工作流。
+
+## 管理 API
+
+面板用到的接口。默认只监听本机；开启局域网访问后需要先管理登录。
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/status` | 账号、模型、并发健康、选号顺序、OAuth 状态 |
+| `GET /api/providers` | 提供商列表：模型前缀、鉴权方式、是否支持额度与签到、可选站点 |
+| `GET` / `POST /api/accounts`，`PATCH` / `DELETE /api/accounts/{id}` | 账号增删改，改动立即写回 `accounts.json` 并重建账号池 |
+| `POST /api/accounts/{id}/test` | 用该账号向上游拉一次模型目录，返回模型数或错误 |
+| `POST /api/refresh?provider=<id>` | 重新拉取模型目录；不带 `provider` 表示全部账号 |
+| `POST /api/test` | 用指定模型发一次真实请求，返回回复、思维链和 usage |
+| `GET /api/usage`、`GET /api/usage/recent` | 用量汇总（按模型 / 账号 / 提供商，带时间序列）和最近请求 |
+| `GET /api/quota`、`POST /api/quota/refresh` | CodeArts credit 余额 |
+| `GET /api/checkin/status`、`POST /api/checkin/run`、`GET /api/checkin/last` | 每日签到 |
+| `GET` / `POST /api/rotation` | 选号策略 |
+| `POST /api/oauth/start`、`/api/oauth/poll`、`/api/oauth/callback` | OAuth 登录 |
+| `GET` / `POST /api/access/settings` | 局域网访问与管理密码 |
 
 ## 测试
 

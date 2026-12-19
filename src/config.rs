@@ -20,10 +20,20 @@ pub struct Account {
     pub security_token: Option<String>,
     pub kind: CredentialKind,
     pub enabled: bool,
+    /// 该账号属于哪家上游 provider（默认 CodeArts）。
+    pub provider: crate::providers::Provider,
+    /// 非 CodeArts provider 的访问令牌 / 会话 token（WorkBuddy / Trae / Raccoon）。
+    pub token: Option<String>,
+    /// 非 CodeArts provider 的刷新令牌（OAuth 登录后自动续期用）。
+    pub refresh_token: Option<String>,
+    /// 访问令牌到期时刻（epoch 秒，0 = 未知）。
+    pub token_expires_at: i64,
+    /// provider 专属选项（site / base / user_id / device_id …）。
+    pub opts: std::collections::HashMap<String, String>,
 }
 
 impl Account {
-    /// 构造手动 AK/SK 账号。
+    /// 构造手动 AK/SK 账号（CodeArts）。
     pub fn manual(id: String, ak: String, sk: String, enabled: bool) -> Self {
         Self {
             id,
@@ -32,7 +42,39 @@ impl Account {
             security_token: None,
             kind: CredentialKind::Manual,
             enabled,
+            provider: crate::providers::Provider::CodeArts,
+            token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            opts: std::collections::HashMap::new(),
         }
+    }
+
+    /// 构造一个「token 型」provider 账号（WorkBuddy / Trae / Raccoon）。
+    pub fn provider(id: String, provider: crate::providers::Provider) -> Self {
+        Self {
+            id,
+            ak: String::new(),
+            sk: String::new(),
+            security_token: None,
+            kind: CredentialKind::Manual,
+            enabled: true,
+            provider,
+            token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            opts: std::collections::HashMap::new(),
+        }
+    }
+
+    /// 读取 provider 专属字符串选项。
+    pub fn opt_str(&self, key: &str) -> Option<&str> {
+        self.opts.get(key).map(|s| s.as_str())
+    }
+
+    /// 非 CodeArts provider 的访问令牌。
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     pub fn is_oauth(&self) -> bool {
@@ -53,7 +95,7 @@ impl Account {
     /// - OAuth 账号：用 `id`（即 user_id），**不能**用 STS 临时 AK——
     ///   那个每 24 小时换一次。
     pub fn session_seed(&self) -> String {
-        if self.is_oauth() {
+        if !self.provider.is_codearts() || self.is_oauth() {
             self.id.clone()
         } else {
             self.ak.clone()
@@ -67,6 +109,10 @@ impl Account {
     /// 华为云 AK/SK 全是 ASCII 字母数字；出现非 ASCII 字符只可能是
     /// 用户照抄示例没替换。
     pub fn looks_like_placeholder(&self) -> bool {
+        // 非 CodeArts provider 用 token 鉴权，不走 AK/SK 占位符判定。
+        if !self.provider.is_codearts() {
+            return false;
+        }
         if self.is_oauth() {
             return false;
         }
@@ -74,11 +120,21 @@ impl Account {
         suspicious(&self.ak) || suspicious(&self.sk)
     }
 
-    /// 日志展示用，避免把完整 AK 打出来。
+    /// 日志展示用，避免把完整 AK / token 打出来。
     ///
     /// 按**字符**而不是字节截取：`.env.example` 的占位符是中文，
     /// 按字节切片会落在 UTF-8 字符中间直接 panic。
     pub fn masked_ak(&self) -> String {
+        if !self.provider.is_codearts() {
+            let t = self.token.as_deref().unwrap_or("");
+            let chars: Vec<char> = t.chars().collect();
+            if chars.len() <= 8 {
+                return "****".to_string();
+            }
+            let head: String = chars[..4].iter().collect();
+            let tail: String = chars[chars.len() - 2..].iter().collect();
+            return format!("{head}****{tail}");
+        }
         let chars: Vec<char> = self.ak.chars().collect();
         if chars.len() <= 8 {
             return "****".to_string();
@@ -225,6 +281,21 @@ struct AccountEntry {
     oauth: bool,
     #[serde(default = "default_true")]
     enabled: bool,
+    /// 上游 provider：codearts（默认）/ workbuddy / trae / raccoon
+    #[serde(default)]
+    provider: Option<String>,
+    /// 非 CodeArts provider 的访问令牌 / 会话 token
+    #[serde(default)]
+    token: Option<String>,
+    /// 非 CodeArts provider 的刷新令牌
+    #[serde(default)]
+    refresh_token: Option<String>,
+    /// 访问令牌到期时刻（epoch 秒）
+    #[serde(default)]
+    token_expires_at: i64,
+    /// provider 专属选项（site / base / user_id / device_id …）
+    #[serde(default)]
+    opts: std::collections::HashMap<String, String>,
 }
 
 fn default_true() -> bool {
@@ -256,6 +327,31 @@ fn load_accounts_file(path: &Path) -> Result<Vec<Account>, String> {
         let ak = entry.ak.trim().to_string();
         let sk = entry.sk.trim().to_string();
         let id = unique_id(&entry.id, &mut used);
+        let provider = entry
+            .provider
+            .as_deref()
+            .and_then(crate::providers::Provider::parse)
+            .unwrap_or(crate::providers::Provider::CodeArts);
+
+        if !provider.is_codearts() {
+            // WorkBuddy / Trae / Raccoon：token + opts 鉴权，不用 AK/SK。
+            let token = entry.token.unwrap_or_default().trim().to_string();
+            let refresh = entry.refresh_token.unwrap_or_default().trim().to_string();
+            accounts.push(Account {
+                id,
+                ak: String::new(),
+                sk: String::new(),
+                security_token: None,
+                kind: CredentialKind::Manual,
+                enabled: entry.enabled,
+                provider,
+                token: (!token.is_empty()).then_some(token),
+                refresh_token: (!refresh.is_empty()).then_some(refresh),
+                token_expires_at: entry.token_expires_at,
+                opts: entry.opts,
+            });
+            continue;
+        }
 
         if entry.oauth {
             // OAuth 账号的凭证从 auths/ 读取，这里只占位
@@ -266,6 +362,11 @@ fn load_accounts_file(path: &Path) -> Result<Vec<Account>, String> {
                 security_token: None,
                 kind: CredentialKind::OAuth,
                 enabled: entry.enabled,
+                provider,
+                token: None,
+                refresh_token: None,
+                token_expires_at: 0,
+                opts: entry.opts,
             });
             continue;
         }
@@ -280,6 +381,74 @@ fn load_accounts_file(path: &Path) -> Result<Vec<Account>, String> {
         accounts.push(Account::manual(id, ak, sk, entry.enabled));
     }
     Ok(accounts)
+}
+
+/// 用环境变量追加非 CodeArts provider（token 列表）账号。
+///
+/// 约定（token 之间用逗号或换行分隔）：
+/// - `CODEARTS_WORKBUDDY_TOKENS` + `CODEARTS_WORKBUDDY_SITE`（domestic/intl）
+/// - `CODEARTS_TRAE_TOKENS` + `CODEARTS_TRAE_SITE`（cn/intl）
+/// - `CODEARTS_RACCOON_TOKENS`
+///
+/// 每个 token 生成一个账号，id 形如 `workbuddy-1`；若与已有账号冲突则自动加后缀。
+/// 也可用 accounts.json 精确配置（推荐，能逐账号指定 site/user_id 等）。
+fn append_provider_env_accounts<S: Fn(&str) -> Option<String>>(
+    setting: &S,
+    accounts: &mut Vec<Account>,
+) {
+    let providers: [(
+        &'static str,
+        crate::providers::Provider,
+        &'static str,
+        &'static str,
+    ); 3] = [
+        (
+            "CODEARTS_WORKBUDDY_TOKENS",
+            crate::providers::Provider::WorkBuddy,
+            "workbuddy",
+            "CODEARTS_WORKBUDDY_SITE",
+        ),
+        (
+            "CODEARTS_TRAE_TOKENS",
+            crate::providers::Provider::Trae,
+            "trae",
+            "CODEARTS_TRAE_SITE",
+        ),
+        (
+            "CODEARTS_RACCOON_TOKENS",
+            crate::providers::Provider::Raccoon,
+            "raccoon",
+            "",
+        ),
+    ];
+    let mut used: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
+    for (env_key, provider, id_prefix, site_key) in providers {
+        let Some(raw) = setting(env_key) else {
+            continue;
+        };
+        let site = if site_key.is_empty() {
+            None
+        } else {
+            setting(site_key)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let tokens: Vec<String> = raw
+            .split([',', '\n'])
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(str::to_string)
+            .collect();
+        for (i, token) in tokens.into_iter().enumerate() {
+            let id = unique_id(&format!("{id_prefix}-{}", i + 1), &mut used);
+            let mut account = Account::provider(id, provider);
+            account.token = Some(token);
+            if let Some(s) = site.clone() {
+                account.opts.insert("site".to_string(), s);
+            }
+            accounts.push(account);
+        }
+    }
 }
 
 /// `rotation.json` 的磁盘格式。只存策略相关字段，其余配置仍以 `.env` 为准。
@@ -406,6 +575,10 @@ impl Config {
                 accounts.push(Account::manual("default".to_string(), ak, sk, true));
             }
         }
+
+        // 环境变量方式追加非 CodeArts provider 账号（token 列表）。
+        // 混合池：与 accounts.json 里的 CodeArts 账号并存。
+        append_provider_env_accounts(&setting, &mut accounts);
 
         // 账号为空不算错误：首次使用需要先起服务，再从 WebUI 点
         // 「登录华为云」走 OAuth。CLI 子命令用 `require_accounts` 自行校验。
@@ -694,6 +867,11 @@ mod tests {
             security_token: None,
             kind: CredentialKind::OAuth,
             enabled: true,
+            provider: crate::providers::Provider::CodeArts,
+            token: None,
+            refresh_token: None,
+            token_expires_at: 0,
+            opts: std::collections::HashMap::new(),
         };
         assert!(!a.looks_like_placeholder());
     }

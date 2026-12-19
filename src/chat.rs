@@ -201,6 +201,13 @@ pub async fn execute(state: &WebState, mut req: CallRequest) -> Result<Outcome, 
         )));
     }
 
+    // 非 CodeArts provider（WorkBuddy / Trae / 小浣熊）走适配器通路。
+    let (provider, bare_model) = crate::providers::Provider::from_model(&requested_model);
+    if !provider.is_codearts() {
+        return run_for_provider(state, &config, provider, &bare_model, &requested_model, req)
+            .await;
+    }
+
     let has_images = match req.body.as_object() {
         Some(body) => params::validate_image_input(body).map_err(ApiError::bad_request)?,
         None => false,
@@ -273,6 +280,258 @@ pub async fn execute(state: &WebState, mut req: CallRequest) -> Result<Outcome, 
             Err(error)
         }
     }
+}
+
+/// 非 CodeArts provider 的执行通路：选号、并发闸门、会话钉号、失败切换、
+/// 用量统计与 CodeArts 共用，只是把「发请求 + 解析」交给适配器。
+///
+/// 适配器产出的是 OpenAI `chat.completion.chunk` 流；这里负责：
+/// - 非流式客户端：把流聚合成一个 `chat.completion` 返回；
+/// - 流式客户端：原样把 chunk 流转给上层（`openai_sse_body` 等继续翻译协议）。
+#[allow(clippy::too_many_arguments)]
+async fn run_for_provider(
+    state: &WebState,
+    config: &crate::config::Config,
+    provider: crate::providers::Provider,
+    bare_model: &str,
+    requested_model: &str,
+    mut req: CallRequest,
+) -> Result<Outcome, ApiError> {
+    let Some(adapter) = provider.adapter() else {
+        return Err(ApiError::not_found(format!(
+            "provider {} 未启用",
+            provider.as_str()
+        )));
+    };
+    let pool = state.pool.read().await.clone();
+
+    // 适配器要的请求体：把对外模型名换成上游裸名（部分上游会校验 model 字段）。
+    req.body["model"] = json!(bare_model);
+
+    let seen_accounts = pool.accounts_for(requested_model).await;
+    if seen_accounts.is_empty() {
+        return Err(ApiError::not_found(format!(
+            "model '{requested_model}' 无可用账号"
+        )));
+    }
+
+    let policy = crate::rotate::Policy {
+        strategy: config.rotation,
+        min_credit: config.min_credit,
+    };
+    let mut states = Vec::with_capacity(seen_accounts.len());
+    for catalog in &seen_accounts {
+        let gate = state.gate(catalog.account_id(), config.concurrency).await;
+        states.push(
+            gate.selection_state(bare_model, config.daily_token_cap, None, None)
+                .await,
+        );
+    }
+    let ordered = crate::rotate::order_with_pin(&policy, &states, None);
+    let candidates: Vec<_> = ordered.iter().map(|&i| seen_accounts[i].clone()).collect();
+
+    let started = std::time::Instant::now();
+    let mut last: Option<ApiError> = None;
+
+    for (idx, catalog) in candidates.iter().enumerate() {
+        let account_id = catalog.account_id().to_string();
+        let gate = state.gate(&account_id, config.concurrency).await;
+        let guard = match tokio::time::timeout(ACQUIRE_TIMEOUT, gate.acquire(req.stream)).await {
+            Ok(Ok(g)) => g,
+            Ok(Err(e)) => {
+                eprintln!("[{}] {bare_model}: {e}", account_id);
+                last = Some(ApiError::unavailable(e));
+                continue;
+            }
+            Err(_) => {
+                last = Some(ApiError::new(
+                    StatusCode::TOO_MANY_REQUESTS,
+                    "rate_limit_error",
+                    "等待并发槽位超时，请稍后重试",
+                ));
+                continue;
+            }
+        };
+        gate.mark_selected().await;
+
+        // token 型 provider 到期前自动续期（无 refresh_token 时静默跳过）。
+        if let Err(e) = catalog.ensure_credentials(state).await {
+            eprintln!("[{}] {bare_model}: 凭证续期失败: {e}", account_id);
+        }
+        let account = catalog.account().await;
+        let ctx = crate::providers::AccountContext {
+            http: &state.http,
+            account: &account,
+            env_dir: &config.env_dir,
+            default_system: None,
+        };
+
+        let result = adapter
+            .stream_chat(ctx, bare_model.to_string(), req.body.clone(), req.stream)
+            .await;
+
+        match result {
+            Ok(stream) => {
+                // 非流式：聚合成单个完整对象（期间仍持有并发槽位）。
+                if !req.stream {
+                    let aggregated = crate::providers::common::aggregate(stream, bare_model).await;
+                    drop(guard);
+                    match aggregated {
+                        Ok(mut value) => {
+                            if let Some(obj) = value.as_object_mut() {
+                                obj.insert("model".to_string(), json!(requested_model));
+                            }
+                            gate.note_success().await;
+                            record_usage(
+                                state,
+                                &gate,
+                                requested_model,
+                                &account_id,
+                                false,
+                                started,
+                                value.get("usage"),
+                                req.session_key
+                                    .as_deref()
+                                    .map(crate::concurrency::upstream_chat_id)
+                                    .as_deref(),
+                            )
+                            .await;
+                            if let Some(key) = req.session_key.as_ref() {
+                                state.pins.pin(key, &account_id).await;
+                            }
+                            return Ok(Outcome::Json(value));
+                        }
+                        Err(e) => {
+                            gate.note_failure(&e.message).await;
+                            last = Some(e);
+                            if idx + 1 < candidates.len() {
+                                continue;
+                            }
+                            return Err(last.take().unwrap());
+                        }
+                    }
+                }
+                // 流式：把 guard 移进终态包装，流结束时归还槽位。
+                gate.note_success().await;
+                if let Some(key) = req.session_key.as_ref() {
+                    state.pins.pin(key, &account_id).await;
+                }
+                let stream = wrap_stream_for_usage(
+                    stream,
+                    guard,
+                    gate.clone(),
+                    state.clone(),
+                    requested_model.to_string(),
+                    account_id.clone(),
+                    req.session_key.clone(),
+                    started,
+                );
+                return Ok(Outcome::Stream(stream));
+            }
+            Err(error) => {
+                drop(guard);
+                // 账号级故障才计入并换号；能力/请求类错误不冷却账号。
+                if error.account_failure {
+                    gate.note_failure(&error.message).await;
+                }
+                eprintln!(
+                    "[{account_id}] {bare_model}: provider {} 失败 {}",
+                    provider.as_str(),
+                    error.code
+                );
+                let api_error = error.to_api_error();
+                state
+                    .usage
+                    .record(crate::usage::UsageRecord::failed(
+                        requested_model,
+                        &account_id,
+                        started.elapsed().as_millis() as i64,
+                        req.stream,
+                        format!("{}: {}", api_error.code, api_error.message),
+                    ))
+                    .await;
+                last = Some(api_error);
+                if error.switch_account && idx + 1 < candidates.len() {
+                    continue;
+                }
+                return Err(last.take().unwrap());
+            }
+        }
+    }
+
+    Err(last.unwrap_or_else(|| ApiError::unavailable("上游无可用账号")))
+}
+
+/// 给 provider 的流式结果套一层：结束时归还并发槽位并记录用量/失败。
+#[allow(clippy::too_many_arguments)]
+fn wrap_stream_for_usage(
+    mut inner: EventStream,
+    guard: SlotGuard,
+    gate: std::sync::Arc<crate::concurrency::AccountGate>,
+    state: WebState,
+    model: String,
+    account: String,
+    session: Option<String>,
+    started: Instant,
+) -> EventStream {
+    Box::pin(async_stream::stream! {
+        let _guard = guard;
+        let mut usage: Option<Value> = None;
+        let mut failed: Option<ApiError> = None;
+        while let Some(item) = inner.next().await {
+            match item {
+                Ok(StreamEvent::Chunk(mut v)) => {
+                    if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
+                        usage = Some(u.clone());
+                    }
+                    // 让流内 chunk 的 model 与客户端请求的对外模型名一致。
+                    if let Some(obj) = v.as_object_mut() {
+                        obj.insert("model".to_string(), json!(model));
+                    }
+                    yield Ok(StreamEvent::Chunk(v));
+                }
+                Ok(StreamEvent::Done) => {
+                    yield Ok(StreamEvent::Done);
+                    break;
+                }
+                Err(e) => {
+                    failed = Some(e);
+                    break;
+                }
+            }
+        }
+        match failed {
+            None => {
+                record_usage(
+                    &state,
+                    &gate,
+                    &model,
+                    &account,
+                    true,
+                    started,
+                    usage.as_ref(),
+                    session.as_deref().map(crate::concurrency::upstream_chat_id).as_deref(),
+                )
+                .await;
+            }
+            Some(e) => {
+                if is_account_failure(&e.code) {
+                    gate.note_failure(&e.message).await;
+                }
+                state.usage.record(crate::usage::UsageRecord {
+                    session: session.clone().map(|s| crate::concurrency::upstream_chat_id(&s)),
+                    ..crate::usage::UsageRecord::failed(
+                        &model,
+                        &account,
+                        started.elapsed().as_millis() as i64,
+                        true,
+                        format!("{}: {}", e.code, e.message),
+                    )
+                }).await;
+                yield Err(e);
+            }
+        }
+    })
 }
 
 /// 默认的图片回退模型。

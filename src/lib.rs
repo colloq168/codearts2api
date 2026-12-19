@@ -10,6 +10,7 @@ pub mod logging;
 pub mod models;
 pub mod oauth;
 pub mod params;
+pub mod providers;
 pub mod quota;
 pub mod responses;
 pub mod rotate;

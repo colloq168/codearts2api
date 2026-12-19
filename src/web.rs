@@ -179,5 +179,9 @@ pub fn router() -> Router<WebState> {
         .route("/usage", get(static_handler))
         .route("/checkin", get(static_handler))
         .route("/oauth/callback", get(crate::oauth::flow::callback))
+        .route(
+            "/oauth/callback/provider",
+            get(crate::oauth::flow::provider_callback),
+        )
         .fallback(static_handler)
 }

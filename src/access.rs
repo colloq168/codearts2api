@@ -313,7 +313,7 @@ async fn guard(
         let response = next.run(request).await;
         return secure_response(response, &path);
     }
-    if path == "/oauth/callback" {
+    if path == "/oauth/callback" || path == "/oauth/callback/provider" {
         let local = request
             .extensions()
             .get::<ConnectInfo<SocketAddr>>()

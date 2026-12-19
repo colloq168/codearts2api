@@ -208,7 +208,9 @@ impl UsageStore {
         let mut total = Agg::default();
         let mut by_model: BTreeMap<String, Agg> = BTreeMap::new();
         let mut by_account: BTreeMap<String, Agg> = BTreeMap::new();
+        let mut by_provider: BTreeMap<&'static str, Agg> = BTreeMap::new();
         let mut by_bucket: BTreeMap<i64, Agg> = BTreeMap::new();
+        let mut by_bucket_provider: BTreeMap<i64, BTreeMap<&'static str, Agg>> = BTreeMap::new();
 
         let bucket_secs: i64 = match bucket {
             "hour" => 3600,
@@ -220,8 +222,16 @@ impl UsageStore {
             total.add(r);
             by_model.entry(r.model.clone()).or_default().add(r);
             by_account.entry(r.account.clone()).or_default().add(r);
+            let provider = crate::providers::Provider::from_model(&r.model).0.as_str();
+            by_provider.entry(provider).or_default().add(r);
             let key = (r.ts / bucket_secs) * bucket_secs;
             by_bucket.entry(key).or_default().add(r);
+            by_bucket_provider
+                .entry(key)
+                .or_default()
+                .entry(provider)
+                .or_default()
+                .add(r);
         }
 
         let mut models: Vec<Value> = by_model
@@ -244,11 +254,36 @@ impl UsageStore {
             .collect();
         accounts.sort_by_key(|v| -v.get("total_tokens").and_then(|x| x.as_i64()).unwrap_or(0));
 
+        let mut providers: Vec<Value> = by_provider
+            .into_iter()
+            .map(|(name, agg)| {
+                let mut v = agg.to_json();
+                v["provider"] = json!(name);
+                v
+            })
+            .collect();
+        providers.sort_by_key(|v| -v.get("total_tokens").and_then(|x| x.as_i64()).unwrap_or(0));
+
         let series: Vec<Value> = by_bucket
             .into_iter()
             .map(|(ts, agg)| {
                 let mut v = agg.to_json();
                 v["ts"] = json!(ts);
+                // 每个时间桶再按 provider 拆一份，面板用它画堆叠柱状图。
+                let split: serde_json::Map<String, Value> = by_bucket_provider
+                    .get(&ts)
+                    .map(|per| {
+                        per.iter()
+                            .map(|(pid, a)| {
+                                (
+                                    (*pid).to_string(),
+                                    json!({"total_tokens": a.total_tokens, "requests": a.requests}),
+                                )
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                v["providers"] = Value::Object(split);
                 v
             })
             .collect();
@@ -257,6 +292,7 @@ impl UsageStore {
             "summary": total.to_json(),
             "by_model": models,
             "by_account": accounts,
+            "by_provider": providers,
             "series": series,
             "bucket": bucket,
             "since": since_ts,
