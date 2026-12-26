@@ -1,6 +1,6 @@
 # CodeArts2API
 
-把华为云 CodeArts 的模型接口转成 OpenAI 兼容 API 的本地代理。Rust 写的，编译完就一个 exe，不需要装别的运行时。
+把华为云 CodeArts 的模型接口转成 OpenAI 兼容 API 的本地代理。Rust 编写，仅需下载单个 exe，不需要装别的运行时。
 
 ## 构建
 
@@ -14,15 +14,9 @@ Android 版使用 Rust + Tauri，内置同一套管理面板和反代服务，�
 
 ## 快速开始
 
-首次使用**不需要先准备账号**，直接起来再登录：
+从 Releases 下载 codearts2api.exe，然后打开。
 
-```
-codearts2api.exe serve
-```
-
-或双击 `start.bat`（没有 `.env` 会自动建一个）。默认监听 `127.0.0.1:8787`。
-
-启动后浏览器打开 http://127.0.0.1:8787/ ，进「账号」页，在「华为云 CodeArts」分区点「登录」，扫码或手机号登录一次即可。登录凭证存 `auths/` 并自动续期。
+启动后浏览器访问 http://127.0.0.1:8787/ ，进「账号」页，在「华为云 CodeArts」分区点「登录」，扫码或手机号登录一次即可。登录凭证存 `auths/` 并自动续期。
 
 ## 配置
 
@@ -79,69 +73,6 @@ API Key:  codearts    （随便填个非空的就行）
 - OpenAI Chat Completions：`POST /v1/chat/completions`
 - OpenAI Responses（Codex）：`POST /v1/responses`
 - Anthropic Messages（Claude Code）：`POST /v1/messages`
-
-## 多上游 provider（WorkBuddy / Trae / 小浣熊）
-
-除华为云 CodeArts 外，同一个进程还能接入另外三家上游，并把它们的模型合并进
-同一个 `/v1`：
-
-| provider | 上游 | 模型前缀 | 鉴权 |
-|---|---|---|---|
-| CodeArts（默认） | 华为云 CodeArts | 无前缀 | AK/SK 或 OAuth 登录 |
-| `workbuddy` | WorkBuddy / CodeBuddy（腾讯） | `wb/…` | `token` + `site`（domestic/intl） |
-| `trae` | Trae（国内版/国际版） | `trae/…` | `token` + `site`（cn/intl） |
-| `raccoon` | 商汤小浣熊（xiaohuanxiong.com） | `raccoon/…` | 网页会话 JWT |
-
-模型名带前缀用于路由，CodeArts 模型保持**无前缀**，所以既有客户端完全不用改。
-例如 `/v1/models` 会同时列出 `deepseek-v4.1-flash`（CodeArts）与
-`wb/glm-4.6`、`trae/deepseek-v4.1-flash`、`raccoon/sn-glm-5-3`。
-
-在 `accounts.json` 里逐账号配置（推荐，参考 `accounts.example.json`），**或在控制台「账号」页对应提供商的分区里点「添加 Token」，在弹窗里选好来源和站点后粘贴 token**：
-
-```json
-{
-  "accounts": [
-    { "id": "wb-1", "provider": "workbuddy", "token": "…", "opts": { "site": "domestic" } },
-    { "id": "trae-1", "provider": "trae", "token": "…", "opts": { "site": "cn" } },
-    { "id": "raccoon-1", "provider": "raccoon", "token": "…" }
-  ]
-}
-```
-
-或用环境变量批量追加（token 逗号分隔，见 `.env.example`）：
-
-```ini
-CODEARTS_WORKBUDDY_TOKENS=token1,token2
-CODEARTS_TRAE_TOKENS=token1,token2
-CODEARTS_RACCOON_TOKENS=token1,token2
-```
-
-- **token 获取**：可在控制台「账号」页对应提供商的分区里选好站点后点「登录」，走 OAuth 自动获取并写入
-  （见下）。也可手动从浏览器 DevTools 的请求头 `Authorization: Bearer …`
-  （Trae 另有 `x-ide-token`）或客户端本地凭证里复制后填入。
-- **路由与容错**：请求按模型前缀自动落到对应 provider 的账号池；同一 provider
-  多账号时沿用与 CodeArts 一致的选号 / 会话钉号 / 故障切换策略。
-
-### OAuth 登录（推荐）
-
-控制台「账号」页每个提供商的分区都有自己的「登录」按钮（华为云 / WorkBuddy / Trae / 小浣熊）：
-
-- **华为云 CodeArts**：扫码/手机号登录，凭证存 `auths/` 并自动续期。
-- **WorkBuddy / CodeBuddy**：打开授权页，登录后本页**自动轮询完成**，无需回调。
-- **Trae / 小浣熊**：打开授权页，登录完成后浏览器会跳回本机回调地址自动落库；
-  若是局域网/远程访问（浏览器回不到本机），把地址栏的**完整回调链接**粘贴到
-  面板的「回调链接」框里点「完成登录」即可。
-- 登录成功后 token / refresh_token / 到期时间写入 `accounts.json`，并在到期前
-  **自动用 refresh_token 续期**（与 CodeArts 的 STS 续期互不影响）。
-- **协议翻译**：WorkBuddy / 小浣熊是 OpenAI 形状的 SSE，直接透传；Trae 是自研
-  `llm_raw_chat` 事件流（`output / token_usage / done / error`），由适配层翻译成
-  OpenAI chunk，因此三种对外协议（Chat / Responses / Anthropic）对它们同样可用。
-- CodeArts 专属的后台任务（自动签到、额度轮询）只作用于 CodeArts 账号，不影响其它
-  provider。
-
-> 反代协议事实源：WorkBuddy 参考
-> [wnddd839/buddy-proxy](https://github.com/wnddd839/buddy-proxy)（BSD-3），
-> Trae 参考 trae2api-hub，小浣熊参考 raccoon2api-hub / Coding2API。
 
 ## 常用命令
 
